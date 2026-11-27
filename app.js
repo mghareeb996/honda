@@ -11,8 +11,11 @@ const S = (CONFIG.mode === "live")
   : window.SNAPSHOT;
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
 const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, queue: loadQueue() };
-let unlocked = (CONFIG.mode !== "live");
-const APP_VER = "v8";
+/* ⚠️ مفتاح الكود: false = التطبيق بيفتح من غير كود (وضع التجربة بس)
+   لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
+const REQUIRE_CODE = false;
+let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
+const APP_VER = "v9";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -106,7 +109,7 @@ async function loadLive(quiet=false){
   } catch (e) {
     lastReadError = e || new Error("unknown");
     const msg = readErrorText(e);
-    if (!unlocked) { codeGate(msg, (e && e.code) || ""); return false; }
+    if (CONFIG.mode === "live" && REQUIRE_CODE && !unlocked) { codeGate(msg, (e && e.code) || ""); return false; }
     toast(msg, true);
     return false;
   }
@@ -183,7 +186,7 @@ async function submit(entry){
 
 /* ---------- shell ---------- */
 function setSyncLine(serverTime){
-  if (CONFIG.mode === "live" && !unlocked) {
+  if (CONFIG.mode === "live" && REQUIRE_CODE && !unlocked) {
     $("#sync-line").firstChild.textContent = "بيانات الشيت · ";
     $("#sync-time").textContent = "مقفول — اكتب الكود";
     return;
@@ -201,7 +204,7 @@ function renderTabs(){
 
 function render(){
   renderTabs();
-  if (CONFIG.mode === "live" && !unlocked) { codeGate(); return; }
+  if (CONFIG.mode === "live" && REQUIRE_CODE && !unlocked) { codeGate(); return; }
   if (state.tab === "add") renderAdd();
   if (state.tab === "status") renderStatus();
   if (state.tab === "log") renderLog();
@@ -611,7 +614,8 @@ if (CONFIG.mode === "live") {
   banner.classList.add("live");
   banner.textContent = "متوصل بالشيت — أي إدخال بيتكتب على طول";
   setSyncLine();
-  if (HONDA_API.hasCode) { $("#view").innerHTML = '<div class="card" style="margin-top:18px"><p class="hint">بيفتح…</p></div>'; loadLive(true); }
+  if (!REQUIRE_CODE) { unlocked = true; loadLive(true); }
+  else if (HONDA_API.hasCode) { $("#view").innerHTML = '<div class="card" style="margin-top:18px"><p class="hint">بيفتح…</p></div>'; loadLive(true); }
   else codeGate();
 } else {
   setSyncLine();
