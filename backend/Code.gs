@@ -1,0 +1,195 @@
+/* الهوندا — باك اند الشيت (Apps Script)
+   بيتحط جوه الشيت نفسه: Extensions > Apps Script، وبعدين Deploy > New deployment > Web app
+   Execute as: Me — Who has access: Anyone. النسخة اللي بتطلع بآخر /exec هي اللي تتحط في إعدادات التطبيق.
+
+   بيقرأ من الشيت ويضيف سطور بس. مش بيمسح ومش بيعدل سطر قديم ومش بيلمس صيغة ولا لون.
+*/
+
+const SHEET_ID = 'PASTE_YOUR_SHEET_ID_HERE';   // من رابط الشيت: docs.google.com/spreadsheets/d/<الجزء-ده>/edit
+const TABS = {
+  petrol: { name: 'Petrol', date: 'A', amount: 'B', litres: 'C', fuel: 'D', odo: 'E', km: 'F', kmpl: 'G', l100: 'H', full: 'I', usage: 'J', firstEmpty: 'A' },
+  oil:    { name: 'Oil and Filter', date: 'A', item: 'B', amount: 'C', odo: 'D', next: 'E' },
+  maint:  { name: 'Maintenance', date: 'A', item: 'B', cat: 'C', amount: 'D', odo: 'E', notes: 'F' }
+};
+const PRICES = { '80': 20.75, '92': 22.25, '95': 24 };
+
+/* ---------- helpers ---------- */
+function ss_() { return SpreadsheetApp.openById(SHEET_ID); }
+function sheet_(key) { return ss_().getSheetByName(TABS[key].name); }
+function json_(obj, callback) {
+  const body = JSON.stringify(obj);
+  if (callback) {
+    return ContentService.createTextOutput(callback + '(' + body + ')')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return ContentService.createTextOutput(body).setMimeType(ContentService.MimeType.JSON);
+}
+function fail_(msg, callback) { return json_({ ok: false, error: msg }, callback); }
+
+function code_() { return PropertiesService.getScriptProperties().getProperty('APP_CODE') || ''; }
+
+function checkCode_(given) {
+  const stored = code_();
+  if (!stored) {                       // first run: whatever he types becomes the code
+    if (!given || String(given).length < 4) return false;
+    PropertiesService.getScriptProperties().setProperty('APP_CODE', String(given));
+    return true;
+  }
+  return String(given) === stored;
+}
+
+/* يحول التاريخ لتاريخ حقيقي في الشيت بنفس فورمات العمود */
+function realDate_(value) {
+  if (!value) return null;
+  const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/* أول سطر فاضي في العمود (مش "بعد آخر سطر" — عشان صيغته معمولة تحت لسطر 70) */
+function firstEmptyRow_(sheet, dateCol) {
+  const last = sheet.getLastRow();
+  const values = sheet.getRange(1, colToNum_(dateCol), Math.max(last, 2), 1).getValues();
+  for (let i = 1; i < values.length; i++) {
+    if (!values[i][0]) return i + 1;
+  }
+  return Math.max(last, 1) + 1;
+}
+function colToNum_(letter) { return letter.charCodeAt(0) - 64; }
+
+/* فورمات التاريخ: بناخده من السطر اللي قبله لو كان تاريخ، وإلا بنحط فورمات الشيت */
+function applyDateFormat_(sh, row) {
+  const prevFmt = row > 2 ? sh.getRange(row - 1, 1).getNumberFormat()[0][0] : '';
+  if (!/[dmy]/i.test(prevFmt)) sh.getRange(row, 1).setNumberFormat('dd-mm-yyyy -dddd');
+}
+
+/* ---------- read ---------- */
+function readState_() {
+  const petrol = sheet_('petrol'), oil = sheet_('oil'), maint = sheet_('maint'), sum = ss_().getSheetByName('ملخص');
+
+  const pVals = petrol.getRange('A2:J' + Math.max(petrol.getLastRow(), 2)).getDisplayValues();
+  const p = pVals.filter(r => r[0]).map(r => ({
+    date: r[0], amount: n_(r[1]), litres: n_(r[2]), fuel: r[3], odo: n_(r[4]),
+    km: n_(r[5]), kmpl: n_(r[6]), l100: n_(r[7]), full: r[8], usage: r[9]
+  }));
+
+  const oVals = oil.getRange('A2:E' + Math.max(oil.getLastRow(), 2)).getDisplayValues();
+  const o = oVals.filter(r => r[0]).map(r => ({ date: r[0], item: r[1], amount: n_(r[2]), odo: n_(r[3]), next_km: n_(r[4]) }));
+
+  const mVals = maint.getRange('A2:F' + Math.max(maint.getLastRow(), 2)).getDisplayValues();
+  const m = mVals.filter(r => r[0]).map(r => ({ date: r[0], item: r[1], cat: r[2], amount: n_(r[3]), odo: n_(r[4]), notes: r[5] }));
+
+  const sVals = sum.getRange('A2:B17').getValues();
+  const S = {};
+  sVals.forEach(r => { if (r[0]) S[String(r[0]).trim()] = n_(r[1]); });
+
+  return {
+    ok: true,
+    server_time: new Date().toISOString(),
+    summary: {
+      fuel_spend: S['إجمالي مصاريف البنزين'], avg_kmpl: S['متوسط الاستهلاك (كم/لتر)'],
+      avg_l100: S['متوسط الاستهلاك (لتر/100 كم)'], cost_per_km: S['تكلفة الكيلو بنزين (جنيه)'],
+      maint_total: S['إجمالي الصيانة و الإصلاحات'], oil_total: S['الزيت و الفلتر'],
+      grand_total: S['إجمالي كل المصاريف'], odo: S['العداد دلوقتي'],
+      next_oil: S['تغيير الزيت الجاي عند'], km_left: S['باقي كام كيلو على الزيت']
+    },
+    petrol: p, oil: o, maintenance: m, prices: PRICES
+  };
+}
+function n_(v) {
+  if (v === '' || v == null) return null;
+  var s = String(v).replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0) - 1632); })
+                   .replace(/[^0-9.\-]/g, '');   // نشيل رمز العملة والفواصل
+  if (!s || s === '-' || s === '.') return null;
+  var x = Number(s);
+  return isNaN(x) ? null : x;
+}
+
+/* ---------- write ---------- */
+function appendPetrol_(d) {
+  const sh = sheet_('petrol');
+  const row = firstEmptyRow_(sh, 'A');
+  // الفورمات من السطر اللي قبله، والصيغ (C, F, G, H) لوحدها — من غير ما ناخد قيمه
+  if (row > 2) {
+    sh.getRange(row - 1, 1, 1, 10).copyTo(sh.getRange(row, 1, 1, 10), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    sh.getRange(row - 1, 3).copyTo(sh.getRange(row, 3), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+    sh.getRange(row - 1, 6, 1, 3).copyTo(sh.getRange(row, 6, 1, 3), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+  }
+  const date = realDate_(d.date);
+  if (!date) throw new Error('bad date');
+  sh.getRange(row, 1).setValue(date);
+  applyDateFormat_(sh, row);
+  sh.getRange(row, 2).setValue(Number(d.amount));
+  sh.getRange(row, 4).setValue(String(d.fuel || '92'));
+  sh.getRange(row, 5).setValue(Number(d.odo));
+  sh.getRange(row, 9).setValue(d.full === 'لا' ? 'لا' : 'نعم');
+  sh.getRange(row, 10).setValue(String(d.usage || 'بدون تكييف'));
+  SpreadsheetApp.flush();
+  const out = sh.getRange(row, 1, 1, 10).getDisplayValues()[0];
+  return { row: row, values: out };
+}
+
+function appendOil_(d) {
+  const sh = sheet_('oil');
+  const row = firstEmptyRow_(sh, 'A');
+  if (row > 2) {
+    sh.getRange(row - 1, 1, 1, 5).copyTo(sh.getRange(row, 1, 1, 5), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    sh.getRange(row - 1, 5).copyTo(sh.getRange(row, 5), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);  // =D+4000
+  }
+  const date = realDate_(d.date);
+  if (!date) throw new Error('bad date');
+  sh.getRange(row, 1).setValue(date);
+  applyDateFormat_(sh, row);
+  sh.getRange(row, 2).setValue(String(d.item || ''));
+  sh.getRange(row, 3).setValue(Number(d.amount));
+  sh.getRange(row, 4).setValue(Number(d.odo));
+  SpreadsheetApp.flush();
+  return { row: row, values: sh.getRange(row, 1, 1, 5).getDisplayValues()[0] };
+}
+
+function appendMaint_(d) {
+  const sh = sheet_('maint');
+  const row = firstEmptyRow_(sh, 'A');
+  if (row > 2) sh.getRange(row - 1, 1, 1, 6).copyTo(sh.getRange(row, 1, 1, 6), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  const date = realDate_(d.date);
+  if (!date) throw new Error('bad date');
+  sh.getRange(row, 1).setValue(date);
+  applyDateFormat_(sh, row);
+  sh.getRange(row, 2).setValue(String(d.item || ''));
+  sh.getRange(row, 3).setValue(String(d.cat || ''));
+  sh.getRange(row, 4).setValue(Number(d.amount));
+  if (d.odo) sh.getRange(row, 5).setValue(Number(d.odo));
+  if (d.notes) sh.getRange(row, 6).setValue(String(d.notes));
+  SpreadsheetApp.flush();
+  return { row: row, values: sh.getRange(row, 1, 1, 6).getDisplayValues()[0] };
+}
+
+/* ---------- endpoints ---------- */
+function doGet(e) {
+  const p = e.parameter || {};
+  const cb = p.callback || null;
+  try {
+    if (!checkCode_(p.code)) return fail_('unauthorized', cb);
+    if ((p.action || 'read') === 'read') return json_(readState_(), cb);
+    return fail_('unknown action', cb);
+  } catch (err) { return fail_(String(err), cb); }
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    let d = {};
+    try { d = JSON.parse(e.postData.contents); } catch (_) { d = e.parameter || {}; }
+    if (!checkCode_(d.code)) return json_({ ok: false, error: 'unauthorized' });
+    if (d.kind === 'petrol') return json_({ ok: true, ...appendPetrol_(d) });
+    if (d.kind === 'oil') return json_({ ok: true, ...appendOil_(d) });
+    if (d.kind === 'maint') return json_({ ok: true, ...appendMaint_(d) });
+    return json_({ ok: false, error: 'unknown kind' });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}

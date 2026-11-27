@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="الهوندا">
+<title>الهوندا 💙</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-main">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 13l1.8-5.2A2 2 0 0 1 6.7 6.5h10.6a2 2 0 0 1 1.9 1.3L21 13v4.6a1 1 0 0 1-1 1h-1.4a1 1 0 0 1-1-1V17H7.4v.6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V13z"/>
+        <circle cx="7.6" cy="14.4" r="1.2"/><circle cx="16.4" cy="14.4" r="1.2"/>
+      </svg>
+    </div>
+    <div>
+      <h1>الهوندا
+        <svg class="heart" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.4s-7.4-4.6-7.4-9.5a4.2 4.2 0 0 1 7.4-2.7 4.2 4.2 0 0 1 7.4 2.7c0 4.9-7.4 9.5-7.4 9.5z"/></svg>
+      </h1>
+      <p class="sub" id="sync-line">بيانات الشيت · <span id="sync-time">—</span></p>
+    </div>
+  </div>
+  <button class="icon-btn" id="refresh-btn" title="تحديث" aria-label="تحديث">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5V9h-4.5"/>
+    </svg>
+  </button>
+</header>
+
+<div class="demo-banner" id="demo-banner">
+  نسخة تجريبية — القراءة من الشيت، والإدخال بيتسجل هنا بس ومش بيتبعت للشيت
+</div>
+
+<main id="view"></main>
+
+<nav class="tabs" id="tabbar">
+  <button data-tab="add" class="tab active">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    إضافة
+  </button>
+  <button data-tab="status" class="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/></svg>
+    الحالة
+  </button>
+  <button data-tab="log" class="tab">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9.5 8.5h5M9.5 12.5h5"/>
+    </svg>
+    السجل
+  </button>
+</nav>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

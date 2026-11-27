@@ -1,0 +1,486 @@
+/* الهوندا — prototype
+   البيانات دلوقتي من لقطة الشيت (data.js). لما الباك اند يشتغل،
+   بيتغير مصدر القراءة والكتابة في مكان واحد بس: DATASOURCE تحت. */
+
+const S = window.SNAPSHOT;
+const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
+const STORE_KEY = "honda_queue_v1";
+
+const CONFIG = { mode: HONDA_API.ready ? "live" : "demo" };   // "demo" = بيانات نموذج، "live" = الباك اند بتاع Apps Script
+const state = { tab: "add", seg: "petrol", logSeg: "petrol", queue: loadQueue() };
+
+/* ---------- helpers ---------- */
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => [...root.querySelectorAll(sel)];
+const num = n => (n === null || n === undefined || n === "" || isNaN(n)) ? null : Number(n);
+const fmt = (n, d=0) => n === null ? "—" : Number(n).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+
+const AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+/* الشيت بيخزن "24-11-2026 -Tuesday" */
+function parseSheetDate(v){
+  if (!v) return null;
+  const m = String(v).match(/(\d{1,2})-(\d{1,2})-(\d{4})/);
+  if (m) return new Date(+m[3], +m[2]-1, +m[1]);
+  const d = new Date(v); return isNaN(d) ? null : d;
+}
+function shortDate(v){
+  const d = parseSheetDate(v); if (!d) return v || "—";
+  return `${d.getDate()} ${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+function loadQueue(){ try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch(e){ return []; } }
+function saveQueue(){ localStorage.setItem(STORE_KEY, JSON.stringify(state.queue)); }
+
+function lastPetrol(){
+  const list = [...S.petrol].filter(p => p.odo);
+  return list.length ? list[list.length-1] : null;
+}
+function monthSpend(now = new Date()){
+  return S.petrol.reduce((sum, p) => {
+    const d = parseSheetDate(p.date);
+    if (d && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return sum + (p.amount || 0);
+    return sum;
+  }, 0);
+}
+
+let toastTimer;
+function toast(msg, bad=false){
+  const el = $("#toast");
+  el.textContent = msg;
+  el.className = "toast show" + (bad ? " bad" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = "toast"; }, 2600);
+}
+
+
+/* ---------- icons (svg, عشان متعتمدش على إيموجي في أي جهاز) ---------- */
+const ICONS = {
+  fuel:   '<path d="M4 21V5a2 2 0 0 1 2-2h4.5a2 2 0 0 1 2 2v16"/><path d="M3 21h11"/><path d="M12.5 9.5h2.2a2 2 0 0 1 2 2V17a1.6 1.6 0 0 0 3.2 0v-6.2L18 8.6"/><path d="M6.5 6.8h3.5v3.4H6.5z"/>',
+  oil:    '<path d="M12 3.2s6.2 6.4 6.2 10.4A6.2 6.2 0 0 1 5.8 13.6C5.8 9.6 12 3.2 12 3.2z"/>',
+  wrench: '<path d="M15.2 3.5a4.5 4.5 0 0 0-4.1 6.3L3.6 17.3a1.8 1.8 0 0 0 2.6 2.6l7.5-7.5a4.5 4.5 0 0 0 5.6-6.2l-2.6 2.6-2.4-2.4 2.6-2.6a4.5 4.5 0 0 0-1.7-.3z"/>',
+  money:  '<rect x="2.5" y="6" width="19" height="12" rx="2.2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+  calendar:'<rect x="3.2" y="5" width="17.6" height="16" rx="2.2"/><path d="M3.2 10h17.6M8 3v4M16 3v4"/>'
+};
+const ic = (name, cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+
+/* ---------- قراءة حية من الشيت ---------- */
+async function loadLive(quiet=false){
+  if (!HONDA_API.ready || !HONDA_API.hasCode) return false;
+  try {
+    const d = await HONDA_API.read();
+    Object.assign(S, {
+      summary: d.summary || S.summary, petrol: d.petrol || [], oil: d.oil || [],
+      maintenance: d.maintenance || [], prices: d.prices || S.prices
+    });
+    setSyncLine(d.server_time);
+    render();
+    if (!quiet) toast("اتقرأ من الشيت");
+    return true;
+  } catch (e) {
+    toast(e.message === "unauthorized" ? "الكود مش مظبوط" : "مش قادر أوصل للشيت — بجرّب تاني", true);
+    return false;
+  }
+}
+
+/* ---------- أول مرة: كود التطبيق ---------- */
+function codeGate(msg){
+  document.querySelector(".demo-banner").style.display = "none";
+  $("#view").innerHTML = `
+    <div class="card" style="margin-top:18px">
+      <h2>كود التطبيق</h2>
+      <p class="hint">${msg || "ده الكود اللي بيحمي شيتك — بيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ حروف أو أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
+      <div class="field"><label>الكود</label><input type="password" id="code-in" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <button class="btn primary" id="code-save">دخول</button>
+    </div>`;
+  const go = async () => {
+    const v = $("#code-in").value.trim();
+    if (v.length < 4) return toast("الكود ٤ حروف على الأقل", true);
+    HONDA_API.setCode(v);
+    const ok = await loadLive(true);
+    if (!ok) { HONDA_API.setCode(""); codeGate("الكود مش مظبوط — جرّب تاني."); return; }
+    document.querySelector(".demo-banner").style.display = "";
+    toast("تمام، التطبيق متوصل بالشيت");
+  };
+  $("#code-save").onclick = go;
+  $("#code-in").onkeydown = e => { if (e.key === "Enter") go(); };
+}
+
+/* ---------- submit: بيبعت للباك اند لو شغال، وإلا بيحفظ في الانتظار ---------- */
+async function submit(entry){
+  if (CONFIG.mode === "live" && HONDA_API.ready) {
+    try {
+      await HONDA_API.append(entry);
+      await loadLive(true);
+      return "sent";
+    }
+    catch (e) { state.queue.push({ ...entry, at: new Date().toISOString() }); saveQueue(); return "queued"; }
+  }
+  state.queue.push({ ...entry, at: new Date().toISOString() });
+  saveQueue();
+  return "queued";
+}
+
+/* ---------- shell ---------- */
+function setSyncLine(serverTime){
+  const now = serverTime ? new Date(serverTime) : new Date();
+  const t = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+  $("#sync-time").textContent = `آخر قراءة ${t}`;
+  $("#sync-line").firstChild.textContent = CONFIG.mode === "live" ? "بيانات الشيت · " : "بيانات نموذج · ";
+}
+
+function renderTabs(){
+  $$("#tabbar .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
+}
+
+function render(){
+  renderTabs();
+  if (state.tab === "add") renderAdd();
+  if (state.tab === "status") renderStatus();
+  if (state.tab === "log") renderLog();
+  try { window.scrollTo({top:0}); } catch(e) {}
+}
+
+/* ---------- tab 1: add ---------- */
+const SEGS = [
+  {id:"petrol", label: ic("fuel") + " بنزين"},
+  {id:"oil",    label: ic("oil") + " زيت وفلتر"},
+  {id:"maint",  label: ic("wrench") + " صيانة"}
+];
+const USAGE = ["بدون تكييف","ميكس","تكييف","سفر"];
+const CATS = ["فرامل","بنزين و وقود","دركسيون","كهربا و إضاءة","عفشة و جنوط","ردياتير و تبريد","طوارئ","رخص و أوراق"];
+
+function renderAdd(){
+  const seg = SEGS.map(s => `<button data-seg="${s.id}" class="${state.seg===s.id?"on":""}">${s.label}</button>`).join("");
+  let body = "";
+  if (state.seg === "petrol") body = petrolForm();
+  if (state.seg === "oil") body = oilForm();
+  if (state.seg === "maint") body = maintForm();
+  $("#view").innerHTML = `<div class="seg">${seg}</div>${body}`;
+
+  $$("#view .seg button").forEach(b => b.onclick = () => { state.seg = b.dataset.seg; render(); });
+
+  if (state.seg === "petrol") wirePetrol();
+  if (state.seg === "oil") wireOil();
+  if (state.seg === "maint") wireMaint();
+}
+
+function petrolForm(){
+  const last = lastPetrol();
+  return `
+  <div class="card">
+    <h2>${ic("fuel")} تفويلة جديدة <span class="muted small">— بتتكتب في تاب Petrol</span></h2>
+
+    <div class="field">
+      <label>التاريخ</label>
+      <input type="date" id="f-date" value="${todayISO()}">
+    </div>
+
+    <div class="row2">
+      <div class="field">
+        <label>المبلغ (جنيه)</label>
+        <input type="number" id="f-amount" inputmode="decimal" placeholder="600">
+      </div>
+      <div class="field">
+        <label>نوع البنزين</label>
+        <select id="f-fuel">
+          <option value="92" selected>92</option>
+          <option value="95">95</option>
+          <option value="80">80</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>عدد الكيلوات (العداد)</label>
+      <input type="number" id="f-odo" inputmode="numeric" placeholder="${last ? Math.round(last.odo) : ""}">
+      <div class="hint" id="odo-hint">${last ? `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` : ""}</div>
+    </div>
+
+    <div class="row2">
+      <div class="field">
+        <label>فل تانك؟</label>
+        <select id="f-full"><option>نعم</option><option>لا</option></select>
+      </div>
+      <div class="field">
+        <label>الاستخدام</label>
+        <select id="f-usage">${USAGE.map((u,i)=>`<option ${i===0?"selected":""}>${u}</option>`).join("")}</select>
+      </div>
+    </div>
+
+    <div class="preview" id="preview">
+      <div class="pl-title">قبل الحفظ — الحساب زي صيغ الشيت</div>
+      <div class="pgrid">
+        <div class="pitem"><span class="muted">اللترات</span><b id="p-litres">—</b></div>
+        <div class="pitem"><span class="muted">سعر اللتر</span><b id="p-price">—</b></div>
+        <div class="pitem"><span class="muted">مشوار التفويلة</span><b id="p-km">—</b></div>
+        <div class="pitem"><span class="muted">كم/لتر</span><b id="p-kmpl">—</b></div>
+        <div class="pitem"><span class="muted">لتر/100 كم</span><b id="p-l100">—</b></div>
+        <div class="pitem"><span class="muted">تكلفة الكيلو</span><b id="p-cpk">—</b></div>
+      </div>
+    </div>
+
+    <button class="btn" id="save-btn">حفظ التفويلة</button>
+    <p class="hint" style="text-align:center;margin-top:10px">اللترات و كم/لتر في الشيت بتتحسب بصيغتك، التطبيق بيبعت الأرقام اللي بتكتبها بس</p>
+  </div>`;
+}
+
+function wirePetrol(){
+  const last = lastPetrol();
+  const els = {amount:$("#f-amount"), fuel:$("#f-fuel"), odo:$("#f-odo"), date:$("#f-date"), full:$("#f-full"), usage:$("#f-usage")};
+  const upd = () => {
+    const amount = num(els.amount.value), price = PRICES[els.fuel.value] || 0;
+    const odo = num(els.odo.value);
+    const litres = amount && price ? amount / price : null;
+    const km = (odo && last && last.odo) ? odo - last.odo : null;
+    $("#p-price").textContent = price ? `${fmt(price,2)} ج` : "—";
+    $("#p-litres").textContent = litres ? `${fmt(litres,2)} لتر` : "—";
+    $("#p-km").textContent = km !== null ? `${fmt(km)} كم` : "—";
+    $("#p-kmpl").textContent = (km !== null && litres) ? `${fmt(km/litres,2)}` : "—";
+    $("#p-l100").textContent = (km !== null && litres && km > 0) ? `${fmt(litres/km*100,2)}` : "—";
+    $("#p-cpk").textContent = (km !== null && km > 0 && amount) ? `${fmt(amount/km,2)} ج` : "—";
+    const hint = $("#odo-hint");
+    if (odo && last && odo < last.odo) { hint.className = "hint warn"; hint.textContent = `العداد أقل من آخر قراءة (${fmt(last.odo)})`; }
+    else if (last) { hint.className = "hint"; hint.textContent = `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}`; }
+  };
+  Object.values(els).forEach(e => e.addEventListener("input", upd));
+  upd();
+
+  $("#save-btn").onclick = () => {
+    const amount = num(els.amount.value), odo = num(els.odo.value);
+    if (!amount || amount <= 0) return toast("اكتب المبلغ الأول", true);
+    if (!odo || odo <= 0) return toast("اكتب قراءة العداد", true);
+    submit({kind:"petrol", date:els.date.value, amount, fuel:els.fuel.value, odo,
+      full:els.full.value, usage:els.usage.value}).then(r => {
+        toast(r === "sent" ? "اتسجلت في الشيت" : "اتسجلت في المعاينة — لسه مش مرفوعة للشيت");
+        renderAdd();
+      });
+  };
+}
+
+function oilForm(){
+  const lastOil = [...S.oil].reverse().find(o => o.odo);
+  return `
+  <div class="card">
+    <h2>${ic("oil")} زيت وفلتر <span class="muted small">— بتتكتب في تاب Oil and Filter</span></h2>
+    <div class="field"><label>التاريخ</label><input type="date" id="f-date" value="${todayISO()}"></div>
+    <div class="row2">
+      <div class="field"><label>الصيانة</label><input type="text" id="f-item" placeholder="زيت كاسترول ماجنتيك"></div>
+      <div class="field"><label>المبلغ (جنيه)</label><input type="number" id="f-amount" inputmode="decimal" placeholder="1400"></div>
+    </div>
+    <div class="field">
+      <label>عدد الكيلوات عند التغيير</label>
+      <input type="number" id="f-odo" inputmode="numeric" placeholder="${lastOil ? Math.round(lastOil.odo) : ""}">
+      <div class="hint">${lastOil ? `آخر تغيير: ${fmt(lastOil.odo)} — ${shortDate(lastOil.date)}` : ""}</div>
+    </div>
+    <div class="field">
+      <label>تحب تضيفهم إزاي؟</label>
+      <select id="f-split">
+        <option value="one">سطر واحد باللي كتبته</option>
+        <option value="two">زيت + فلتر كسطرين منفصلين (زي شغلك)</option>
+      </select>
+      <div class="hint">لو اخترت سطرين، هيسألك على مبلغ الفلتر لوحده</div>
+    </div>
+    <div class="field" id="filter-wrap" style="display:none">
+      <label>مبلغ الفلتر</label><input type="number" id="f-filter-amount" inputmode="decimal" placeholder="250">
+    </div>
+    <button class="btn" id="save-btn">حفظ</button>
+  </div>`;
+}
+
+function wireOil(){
+  const split = $("#f-split"), wrap = $("#filter-wrap");
+  split.onchange = () => { wrap.style.display = split.value === "two" ? "block" : "none"; };
+  $("#save-btn").onclick = () => {
+    const amount = num($("#f-amount").value), odo = num($("#f-odo").value), item = $("#f-item").value.trim();
+    if (!item) return toast("اكتب نوع الصيانة", true);
+    if (!amount) return toast("اكتب المبلغ", true);
+    if (!odo) return toast("اكتب قراءة العداد", true);
+    const rows = [{item, amount}];
+    if (split.value === "two"){
+      const fa = num($("#f-filter-amount").value);
+      if (!fa) return toast("اكتب مبلغ الفلتر", true);
+      rows[0].item = item.startsWith("زيت") ? item : "زيت " + item;
+      rows.push({item:"فلتر زيت", amount:fa});
+    }
+    Promise.all(rows.map(r => submit({kind:"oil", date:$("#f-date").value, item:r.item, amount:r.amount, odo}))).then(res => {
+      const sent = res.every(x => x === "sent");
+      toast(sent ? (rows.length === 2 ? "اتسجلوا سطرين في الشيت" : "اتسجلت في الشيت")
+                 : (rows.length === 2 ? "اتسجلوا سطرين في المعاينة" : "اتسجلت في المعاينة"));
+      renderAdd();
+    });
+  };
+}
+
+function maintForm(){
+  return `
+  <div class="card">
+    <h2>${ic("wrench")} صيانة <span class="muted small">— بتتكتب في تاب Maintenance</span></h2>
+    <div class="field"><label>التاريخ</label><input type="date" id="f-date" value="${todayISO()}"></div>
+    <div class="field"><label>الصيانة</label><input type="text" id="f-item" placeholder="تغيير زيت فرامل"></div>
+    <div class="row2">
+      <div class="field"><label>الفئة</label><select id="f-cat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div>
+      <div class="field"><label>المبلغ (جنيه)</label><input type="number" id="f-amount" inputmode="decimal" placeholder="350"></div>
+    </div>
+    <div class="field"><label>عدد الكيلوات (اختياري)</label><input type="number" id="f-odo" inputmode="numeric" placeholder="290181"></div>
+    <div class="field"><label>ملاحظات</label><textarea id="f-notes" placeholder="اسم الورشة، الضمان…"></textarea></div>
+    <button class="btn" id="save-btn">حفظ</button>
+  </div>`;
+}
+
+function wireMaint(){
+  $("#save-btn").onclick = () => {
+    const item = $("#f-item").value.trim(), amount = num($("#f-amount").value);
+    if (!item) return toast("اكتب الصيانة", true);
+    if (!amount) return toast("اكتب المبلغ", true);
+    submit({kind:"maint", date:$("#f-date").value, item, cat:$("#f-cat").value,
+      amount, odo:num($("#f-odo").value), notes:$("#f-notes").value.trim()}).then(r => {
+        toast(r === "sent" ? "اتسجلت في الشيت" : "اتسجلت في المعاينة — لسه مش مرفوعة للشيت");
+        renderAdd();
+      });
+  };
+}
+
+/* ---------- tab 2: status ---------- */
+function renderStatus(){
+  const sum = S.summary, last = lastPetrol();
+  const odo = sum.odo ?? (last && last.odo);
+  const nextOil = sum.next_oil, kmLeft = sum.km_left;
+  const interval = 4000;
+  const left = Math.max(0, Math.min(interval, kmLeft ?? interval));
+  const pct = Math.round(left / interval * 100);   // البار بيبين اللي فاضل مش اللي اتصرف
+  const oilSoon = kmLeft !== null && kmLeft !== undefined && kmLeft < 500;
+  const spend = monthSpend();
+
+  $("#view").innerHTML = `
+    <div class="kpis">
+      <div class="kpi accent">
+        <div class="k-label">العداد دلوقتي</div>
+        <div class="k-val">${fmt(odo)}<span>كم</span></div>
+      </div>
+      <div class="kpi ${oilSoon?"warn":""}">
+        <div class="k-label">باقي على تغيير الزيت</div>
+        <div class="k-val">${fmt(kmLeft)}<span>كم</span></div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">مصروف البنزين الشهر ده</div>
+        <div class="k-val">${fmt(spend)}<span>ج</span></div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">متوسط الاستهلاك</div>
+        <div class="k-val">${fmt(sum.avg_kmpl,2)}<span>كم/لتر</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>${ic("oil")} الزيت</h2>
+      <div class="bar ${oilSoon?"warn":""}"><i style="width:${pct}%"></i></div>
+      <div class="oilrow"><span>آخر تغيير عند ${fmt(nextOil - interval)}</span><span>الجاي عند ${fmt(nextOil)}</span></div>
+      <p class="hint">${oilSoon ? `فاضل ${fmt(kmLeft)} كم — الزيت قرّب يخلص، جهز تغيير.` : `فاضل ${fmt(kmLeft)} كم — لسه في وقت قبل تغيير الزيت.`}</p>
+    </div>
+
+    <div class="card">
+      <h2>${ic("fuel")} آخر تفويلة</h2>
+      ${last ? `
+        <div class="entry-top"><span class="entry-date">${shortDate(last.date)}</span><span class="entry-amt">${fmt(last.amount)} ج</span></div>
+        <div class="entry-meta">
+          <span class="chip">${fmt(last.litres,2)} لتر</span>
+          <span class="chip">${fmt(last.odo)} كم</span>
+          <span class="chip">${fmt(last.km)} كم مشوار</span>
+          <span class="chip good">${fmt(last.kmpl,2)} كم/لتر</span>
+          <span class="chip">${last.usage}</span>
+        </div>` : `<p class="muted small">مفيش تفويلات مسجلة</p>`}
+    </div>
+
+    <div class="card">
+      <h2>${ic("money")} الإجماليات من الشيت</h2>
+      <div class="pgrid">
+        <div class="pitem"><span class="muted">بنزين</span><b>${fmt(sum.fuel_spend)} ج</b></div>
+        <div class="pitem"><span class="muted">زيت وفلتر</span><b>${fmt(sum.oil_total)} ج</b></div>
+        <div class="pitem"><span class="muted">صيانة</span><b>${fmt(sum.maint_total)} ج</b></div>
+        <div class="pitem"><span class="muted">الإجمالي</span><b>${fmt(sum.grand_total)} ج</b></div>
+        <div class="pitem"><span class="muted">تكلفة الكيلو</span><b>${fmt(sum.cost_per_km,2)} ج</b></div>
+        <div class="pitem"><span class="muted">لتر/100 كم</span><b>${fmt(sum.avg_l100,2)}</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>${ic("calendar")} البنزين شهريًا</h2>
+      ${(S.months || []).map(m => `<div class="pitem" style="padding:7px 0;border-bottom:1px solid var(--line)">
+        <span class="muted">${m.month}</span><b>${fmt(m.fuel)} ج · ${fmt(m.km)} كم · ${fmt(m.kmpl,2)} كم/لتر</b></div>`).join("")}
+    </div>
+    <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
+}
+
+/* ---------- tab 3: log ---------- */
+function renderLog(){
+  const queued = state.queue.slice().reverse();
+  const segs = [["petrol","بنزين"],["oil","زيت وفلتر"],["maint","صيانة"]];
+  let rows = "";
+  if (state.logSeg === "petrol"){
+    rows = [...S.petrol].reverse().map(p => `
+      <div class="entry">
+        <div class="entry-top"><span class="entry-date">${shortDate(p.date)}</span><span class="entry-amt">${fmt(p.amount)} ج</span></div>
+        <div class="entry-meta">
+          <span class="chip">${fmt(p.litres,2)} لتر</span>
+          <span class="chip">${p.fuel}</span>
+          <span class="chip">${fmt(p.odo)} كم</span>
+          ${p.km ? `<span class="chip">${fmt(p.km)} كم مشوار</span>` : ""}
+          ${p.kmpl ? `<span class="chip good">${fmt(p.kmpl,2)} كم/لتر</span>` : ""}
+          <span class="chip">${p.usage || ""}</span>
+        </div>
+      </div>`).join("");
+  }
+  if (state.logSeg === "oil"){
+    rows = [...S.oil].reverse().map(o => `
+      <div class="entry">
+        <div class="entry-top"><span class="entry-date">${shortDate(o.date)}</span><span class="entry-amt">${fmt(o.amount)} ج</span></div>
+        <div class="entry-meta"><span class="chip">${o.item}</span><span class="chip">${fmt(o.odo)} كم</span>
+        ${o.next_km ? `<span class="chip">الجاي عند ${fmt(o.next_km)}</span>` : ""}</div>
+      </div>`).join("");
+  }
+  if (state.logSeg === "maint"){
+    rows = [...S.maintenance].reverse().map(m => `
+      <div class="entry">
+        <div class="entry-top"><span class="entry-date">${shortDate(m.date)}</span><span class="entry-amt">${fmt(m.amount)} ج</span></div>
+        <div class="entry-meta"><span class="chip">${m.cat}</span><span class="chip" style="max-width:100%">${m.item}</span></div>
+      </div>`).join("");
+  }
+  const queuedHtml = queued.length ? `<div class="section-title">في الانتظار (من التطبيق)</div>
+    ${queued.map(q => `<div class="entry"><div class="entry-top">
+      <span class="entry-date">${q.item || (q.kind === "petrol" ? "تفويلة" : "")} · ${shortDate(q.date)}</span>
+      <span class="entry-amt">${fmt(q.amount)} ج</span></div>
+      <div class="entry-meta"><span class="chip demo">مش مرفوعة للشيت</span>
+      ${q.odo ? `<span class="chip">${fmt(q.odo)} كم</span>` : ""}</div></div>`).join("")}` : "";
+
+  $("#view").innerHTML = `
+    <div class="seg">${segs.map(([id,label]) => `<button data-log="${id}" class="${state.logSeg===id?"on":""}">${label}</button>`).join("")}</div>
+    ${queuedHtml}
+    <div class="section-title">من الشيت</div>
+    <div class="list">${rows || `<p class="muted small">مفيش سجلات</p>`}</div>`;
+  $$("#view .seg button").forEach(b => b.onclick = () => { state.logSeg = b.dataset.log; render(); });
+}
+
+/* ---------- boot ---------- */
+$("#tabbar").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (!b) return;
+  state.tab = b.dataset.tab; render();
+});
+$("#refresh-btn").onclick = async () => {
+  if (CONFIG.mode === "live") { await loadLive(); return; }
+  setSyncLine();
+  render();
+};
+const [hashTab, hashSeg] = (location.hash || "").replace("#", "").split("/");
+if (["add","status","log"].includes(hashTab)) state.tab = hashTab;
+if (["petrol","oil","maint"].includes(hashSeg)) state.seg = hashSeg;
+if (CONFIG.mode === "live") {
+  const banner = document.querySelector(".demo-banner");
+  banner.classList.add("live");
+  banner.textContent = "متوصل بالشيت — أي إدخال بيتكتب على طول";
+  setSyncLine();
+  render();
+  if (HONDA_API.hasCode) loadLive(true); else codeGate();
+} else {
+  setSyncLine();
+  render();
+}
