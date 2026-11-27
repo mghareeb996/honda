@@ -12,6 +12,12 @@ const S = (CONFIG.mode === "live")
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
 const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, queue: loadQueue() };
 let unlocked = (CONFIG.mode !== "live");
+const APP_VER = "v7";
+window.addEventListener("error", e => {
+  if (window.__errShown) return;
+  window.__errShown = 1;
+  try { toast("خطأ في التطبيق: " + ((e && e.message) || "") + " (" + APP_VER + ")", true); } catch (_) {}
+});
 
 /* ---------- helpers ---------- */
 const $ = (sel, root=document) => root.querySelector(sel);
@@ -75,6 +81,15 @@ const ICONS = {
 const ic = (name, cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
 
 /* ---------- قراءة حية من الشيت ---------- */
+let lastReadError = null;
+function readErrorText(e){
+  const code = (e && e.code) || "";
+  if (code === "unauthorized") return "الكود مش مظبوط — جرّب تاني.";
+  if (code === "timeout") return "الشيت ماردّش — اتأكد من النت وجرّب تاني.";
+  if (code === "network") return "مفيش اتصال بالشيت — اتأكد من النت وجرّب تاني.";
+  if (code === "no api") return "رابط الشيت مش متظبط في التطبيق.";
+  return "الشيت رد بخطأ: " + ((e && e.message) || code || "غير معروف");
+}
 async function loadLive(quiet=false){
   if (!HONDA_API.ready || !HONDA_API.hasCode) return false;
   try {
@@ -89,24 +104,33 @@ async function loadLive(quiet=false){
     if (!quiet) toast("اتقرأ من الشيت");
     return true;
   } catch (e) {
-    if (!unlocked) { codeGate(e.message === "unauthorized" ? "الكود مش مظبوط — اكتبه تاني." : "مش قادر أوصل للشيت. اتأكد من النت وجرّب تاني."); return false; }
-    toast(e.message === "unauthorized" ? "الكود مش مظبوط" : "مش قادر أوصل للشيت — بجرّب تاني", true);
+    lastReadError = e || new Error("unknown");
+    const msg = readErrorText(e);
+    if (!unlocked) { codeGate(msg, (e && e.code) || ""); return false; }
+    toast(msg, true);
     return false;
   }
 }
 
 /* ---------- أول مرة: كود التطبيق ---------- */
-function codeGate(msg){
+function codeGate(msg, detail){
   const bn = document.querySelector(".demo-banner");
   if (bn) bn.style.display = "none";
   $("#view").innerHTML = `
     <div class="card" style="margin-top:18px">
       <h2>كود التطبيق</h2>
-      <p class="hint">${msg || "ده الكود اللي بيحمي شيتك — أرقام بس، وبيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
+      <p class="hint" id="gate-msg">${msg || "ده الكود اللي بيحمي شيتك — أرقام بس، وبيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
       <div class="field"><label>الكود</label><input type="password" id="code-in" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
       <button class="btn primary" id="code-save">دخول</button>
+      <button class="btn ghost" id="code-reset" style="margin-top:8px;width:100%">امسح الكود المحفوظ وجرّب من جديد</button>
+      <p class="hint" style="opacity:.6;margin-top:8px">الإصدار ${APP_VER}${detail ? " · " + detail : ""}</p>
     </div>`;
   let busy = false;
+  const fail = (msg, detail) => {
+    busy = false;
+    if (detail === "unauthorized") HONDA_API.setCode("");   // الكود غلط بس هو اللي يتمسح
+    codeGate(msg, detail);
+  };
   const go = async () => {
     if (busy) return;
     const v = $("#code-in").value.trim();
@@ -114,25 +138,30 @@ function codeGate(msg){
     busy = true;
     const btn = $("#code-save");
     if (btn) { btn.disabled = true; btn.textContent = "بيفتح…"; }
-    HONDA_API.setCode(v);
-    const ok = await loadLive(true);
-    if (!ok) {
-      busy = false;
-      if (btn) { btn.disabled = false; btn.textContent = "دخول"; }
-      HONDA_API.setCode("");
-      codeGate("الكود مش مظبوط — جرّب تاني.");
-      return;
+    try {
+      HONDA_API.setCode(v);
+      lastReadError = null;
+      const ok = await loadLive(true);
+      if (!ok) {
+        const code = (lastReadError && lastReadError.code) || "";
+        fail(readErrorText(lastReadError), code);
+        return;
+      }
+      const b = document.querySelector(".demo-banner");
+      if (b) b.style.display = "";
+      unlocked = true;
+      state.tab = "add"; state.seg = "petrol"; state.logSeg = "petrol";
+      render();
+      if (document.querySelector("#code-in")) { location.reload(); return; }
+      toast("تمام، التطبيق متوصل بالشيت");
+    } catch (err) {
+      fail("حصل خطأ غير متوقع — جرّب تاني.", (err && err.message) || "exception");
     }
-    const b = document.querySelector(".demo-banner");
-    if (b) b.style.display = "";
-    unlocked = true;
-    state.tab = "add"; state.seg = "petrol"; state.logSeg = "petrol";
-    render();
-    if (document.querySelector("#code-in")) { location.reload(); return; }
-    toast("تمام، التطبيق متوصل بالشيت");
   };
   $("#code-save").onclick = go;
   $("#code-in").onkeydown = e => { if (e.key === "Enter") go(); };
+  const reset = $("#code-reset");
+  if (reset) reset.onclick = () => { HONDA_API.setCode(""); lastReadError = null; codeGate(); };
 }
 
 /* ---------- submit: بيبعت للباك اند لو شغال، وإلا بيحفظ في الانتظار ---------- */

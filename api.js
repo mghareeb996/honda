@@ -21,21 +21,59 @@ const HONDA_API = {
     try { localStorage.setItem(CODE_KEY, this.cfg.code); } catch (e) {}
   },
 
-  /* قراءة */
-  read() {
+  /* قراءة — بنجرب fetch الأول (CORS مسموح من Apps Script) ولو اتمنع نرجع لـ JSONP */
+  _readUrl(action){
+    return this.cfg.url + (this.cfg.url.includes("?") ? "&" : "?") +
+      "action=" + action + "&code=" + encodeURIComponent(this.cfg.code) + "&t=" + Date.now();
+  },
+
+  async _fetchRead(){
+    const ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 12000);
+    try {
+      const res = await fetch(this._readUrl("read"), { method: "GET", cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      const data = await res.json();
+      if (data && data.ok) return data;
+      throw Object.assign(new Error((data && data.error) || "bad response"), { code: (data && data.error) || "bad response" });
+    } catch (err) {
+      if (err && err.code) throw err;                       // رد جه من الشيت نفسه (زي unauthorized)
+      throw Object.assign(new Error(err && err.name === "AbortError" ? "timeout" : "network"),
+        { code: err && err.name === "AbortError" ? "timeout" : "network" });
+    } finally { clearTimeout(timer); }
+  },
+
+  _jsonpRead(){
     const self = this;
     return new Promise((resolve, reject) => {
-      if (!self.ready) return reject(new Error("no api"));
       const cb = "hondaCb_" + Math.random().toString(36).slice(2);
       const s = document.createElement("script");
-      const t = setTimeout(() => { cleanup(); reject(new Error("timeout")); }, 15000);
-      function cleanup() { clearTimeout(t); delete window[cb]; s.remove(); }
-      window[cb] = data => { cleanup(); data && data.ok ? resolve(data) : reject(new Error(data && data.error || "bad response")); };
-      s.onerror = () => { cleanup(); reject(new Error("network")); };
+      const t = setTimeout(() => { cleanup(); reject(Object.assign(new Error("timeout"), { code: "timeout" })); }, 12000);
+      function cleanup(){ clearTimeout(t); delete window[cb]; s.remove(); }
+      window[cb] = data => {
+        cleanup();
+        if (data && data.ok) resolve(data);
+        else reject(Object.assign(new Error((data && data.error) || "bad response"), { code: (data && data.error) || "bad response" }));
+      };
+      s.onerror = () => { cleanup(); reject(Object.assign(new Error("network"), { code: "network" })); };
       s.src = self.cfg.url + (self.cfg.url.includes("?") ? "&" : "?") +
         "action=read&callback=" + cb + "&code=" + encodeURIComponent(self.cfg.code) + "&t=" + Date.now();
       document.head.appendChild(s);
     });
+  },
+
+  async read(){
+    if (!this.ready) throw Object.assign(new Error("no api"), { code: "no api" });
+    let first = null;
+    try { return await this._fetchRead(); }
+    catch (err) {
+      first = err;
+      if (err.code === "unauthorized" || err.code === "no api") throw err;   // الكود غلط — مفيش فايدة من محاولة تانية
+    }
+    try { return await this._jsonpRead(); }
+    catch (err) {
+      const known = err.code && err.code !== "network" && err.code !== "timeout";
+      throw known ? err : (first || err);
+    }
   },
 
   /* كتابة سطر جديد */
