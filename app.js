@@ -8,6 +8,7 @@ const STORE_KEY = "honda_queue_v1";
 
 const CONFIG = { mode: HONDA_API.ready ? "live" : "demo" };   // "demo" = بيانات نموذج، "live" = الباك اند بتاع Apps Script
 const state = { tab: "add", seg: "petrol", logSeg: "petrol", queue: loadQueue() };
+let unlocked = (CONFIG.mode !== "live");
 
 /* ---------- helpers ---------- */
 const $ = (sel, root=document) => root.querySelector(sel);
@@ -72,11 +73,13 @@ async function loadLive(quiet=false){
       summary: d.summary || S.summary, petrol: d.petrol || [], oil: d.oil || [],
       maintenance: d.maintenance || [], prices: d.prices || S.prices
     });
+    unlocked = true;
     setSyncLine(d.server_time);
     render();
     if (!quiet) toast("اتقرأ من الشيت");
     return true;
   } catch (e) {
+    if (!unlocked) { codeGate(e.message === "unauthorized" ? "الكود مش مظبوط — اكتبه تاني." : "مش قادر أوصل للشيت. اتأكد من النت وجرّب تاني."); return false; }
     toast(e.message === "unauthorized" ? "الكود مش مظبوط" : "مش قادر أوصل للشيت — بجرّب تاني", true);
     return false;
   }
@@ -84,7 +87,8 @@ async function loadLive(quiet=false){
 
 /* ---------- أول مرة: كود التطبيق ---------- */
 function codeGate(msg){
-  document.querySelector(".demo-banner").style.display = "none";
+  const bn = document.querySelector(".demo-banner");
+  if (bn) bn.style.display = "none";
   $("#view").innerHTML = `
     <div class="card" style="margin-top:18px">
       <h2>كود التطبيق</h2>
@@ -109,7 +113,9 @@ function codeGate(msg){
       codeGate("الكود مش مظبوط — جرّب تاني.");
       return;
     }
-    document.querySelector(".demo-banner").style.display = "";
+    const b = document.querySelector(".demo-banner");
+    if (b) b.style.display = "";
+    unlocked = true;
     state.tab = "add"; state.seg = "petrol"; state.logSeg = "petrol";
     render();
     if (document.querySelector("#code-in")) { location.reload(); return; }
@@ -148,6 +154,7 @@ function renderTabs(){
 
 function render(){
   renderTabs();
+  if (CONFIG.mode === "live" && !unlocked) { codeGate(); return; }
   if (state.tab === "add") renderAdd();
   if (state.tab === "status") renderStatus();
   if (state.tab === "log") renderLog();
@@ -492,8 +499,8 @@ if (CONFIG.mode === "live") {
   banner.classList.add("live");
   banner.textContent = "متوصل بالشيت — أي إدخال بيتكتب على طول";
   setSyncLine();
-  render();
-  if (HONDA_API.hasCode) loadLive(true); else codeGate();
+  if (HONDA_API.hasCode) { $("#view").innerHTML = '<div class="card" style="margin-top:18px"><p class="hint">بيفتح…</p></div>'; loadLive(true); }
+  else codeGate();
 } else {
   setSyncLine();
   render();
