@@ -88,17 +88,31 @@ function codeGate(msg){
   $("#view").innerHTML = `
     <div class="card" style="margin-top:18px">
       <h2>كود التطبيق</h2>
-      <p class="hint">${msg || "ده الكود اللي بيحمي شيتك — بيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ حروف أو أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
-      <div class="field"><label>الكود</label><input type="password" id="code-in" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <p class="hint">${msg || "ده الكود اللي بيحمي شيتك — أرقام بس، وبيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
+      <div class="field"><label>الكود</label><input type="password" id="code-in" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
       <button class="btn primary" id="code-save">دخول</button>
     </div>`;
+  let busy = false;
   const go = async () => {
+    if (busy) return;
     const v = $("#code-in").value.trim();
-    if (v.length < 4) return toast("الكود ٤ حروف على الأقل", true);
+    if (!/^[0-9]{4,}$/.test(v)) return toast("الكود أرقام بس، ٤ أرقام على الأقل", true);
+    busy = true;
+    const btn = $("#code-save");
+    if (btn) { btn.disabled = true; btn.textContent = "بيفتح…"; }
     HONDA_API.setCode(v);
     const ok = await loadLive(true);
-    if (!ok) { HONDA_API.setCode(""); codeGate("الكود مش مظبوط — جرّب تاني."); return; }
+    if (!ok) {
+      busy = false;
+      if (btn) { btn.disabled = false; btn.textContent = "دخول"; }
+      HONDA_API.setCode("");
+      codeGate("الكود مش مظبوط — جرّب تاني.");
+      return;
+    }
     document.querySelector(".demo-banner").style.display = "";
+    state.tab = "add"; state.seg = "petrol"; state.logSeg = "petrol";
+    render();
+    if (document.querySelector("#code-in")) { location.reload(); return; }
     toast("تمام، التطبيق متوصل بالشيت");
   };
   $("#code-save").onclick = go;
