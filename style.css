@@ -16,7 +16,8 @@ body{
 }
 
 /* header */
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 18px 10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:calc(18px + env(safe-area-inset-top)) 18px 10px}
 .top-main{display:flex;align-items:center;gap:12px}
 .logo{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px;
   background:linear-gradient(160deg,#1e3a8a,#0f172a);border:1px solid #2b4a86}
@@ -136,4 +137,8 @@ h1 .heart{width:13px;height:13px;color:#3b82f6;vertical-align:-1px;margin-inline
 .build-chip{display:inline-block;font-size:10px;color:var(--muted);border:1px solid var(--line);
   border-radius:6px;padding:0 4px;margin-inline-start:4px;vertical-align:middle;font-variant-numeric:tabular-nums}
 #update-bar{position:sticky;top:0;z-index:30;background:#5c4a17;color:#f8d98a;font-size:12px;
-  text-align:center;padding:7px 10px;border-bottom:1px solid #7a6420}
+  text-align:center;padding:calc(7px + env(safe-area-inset-top)) 10px 7px;border-bottom:1px solid #7a6420}
+
+/* سهم التحديث بيلف وهو بيقرأ + احترام شريط الحالة في الآيفون */
+.icon-btn.spin svg{animation:honda-spin .9s linear infinite}
+@keyframes honda-spin{to{transform:rotate(360deg)}}

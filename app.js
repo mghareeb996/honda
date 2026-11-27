@@ -15,7 +15,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v11";
+const APP_VER = "v12";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -244,7 +244,7 @@ function petrolForm(){
 
     <div class="field">
       <label>التاريخ</label>
-      <input type="date" id="f-date" value="${todayISO()}">
+      <input type="date" id="f-date" dir="ltr" style="text-align:start" value="${todayISO()}">
     </div>
 
     <div class="row2">
@@ -264,7 +264,7 @@ function petrolForm(){
 
     <div class="field">
       <label>عدد الكيلوات (العداد)</label>
-      <input type="number" id="f-odo" inputmode="numeric" placeholder="${last ? Math.round(last.odo) : ""}">
+      <input type="number" id="f-odo" inputmode="numeric" placeholder="${currentOdo() ? Math.round(currentOdo()) : (last ? Math.round(last.odo) : "")}">
       <div class="hint" id="odo-hint">${last ? `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` : ""}</div>
     </div>
 
@@ -334,7 +334,7 @@ function oilForm(){
   return `
   <div class="card">
     <h2>${ic("oil")} زيت وفلتر <span class="muted small">— بتتكتب في تاب Oil and Filter</span></h2>
-    <div class="field"><label>التاريخ</label><input type="date" id="f-date" value="${todayISO()}"></div>
+    <div class="field"><label>التاريخ</label><input type="date" id="f-date" dir="ltr" style="text-align:start" value="${todayISO()}"></div>
     <div class="row2">
       <div class="field"><label>الصيانة</label><input type="text" id="f-item" placeholder="زيت كاسترول ماجنتيك"></div>
       <div class="field"><label>المبلغ (جنيه)</label><input type="number" id="f-amount" inputmode="decimal" placeholder="1400"></div>
@@ -387,7 +387,7 @@ function maintForm(){
   return `
   <div class="card">
     <h2>${ic("wrench")} صيانة <span class="muted small">— بتتكتب في تاب Maintenance</span></h2>
-    <div class="field"><label>التاريخ</label><input type="date" id="f-date" value="${todayISO()}"></div>
+    <div class="field"><label>التاريخ</label><input type="date" id="f-date" dir="ltr" style="text-align:start" value="${todayISO()}"></div>
     <div class="field"><label>الصيانة</label><input type="text" id="f-item" placeholder="تغيير زيت فرامل"></div>
     <div class="row2">
       <div class="field"><label>الفئة</label><select id="f-cat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div>
@@ -586,10 +586,35 @@ $("#tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
   state.tab = b.dataset.tab; render();
 });
+function reloadIfNewer(){
+  return fetch("version.json?t=" + Date.now(), { cache: "no-store" })
+    .then(r => r.json())
+    .then(j => {
+      if (j && j.build && j.build !== APP_VER) { location.reload(); return true; }
+      return false;
+    })
+    .catch(() => false);
+}
 $("#refresh-btn").onclick = async () => {
-  if (CONFIG.mode === "live") { await loadLive(); return; }
-  setSyncLine();
-  render();
+  const btn = $("#refresh-btn");
+  if (btn && btn.classList.contains("spin")) return;
+  if (btn) btn.classList.add("spin");
+  try {
+    if (CONFIG.mode === "live") {
+      const newer = await reloadIfNewer();
+      if (newer) return;
+      const ok = await loadLive();
+      if (!ok) toast(readErrorText(lastReadError), true);
+      return;
+    }
+    setSyncLine();
+    render();
+    toast("اتحدّث");
+  } catch (e) {
+    toast("مش قادر أحدّث — جرّب تاني", true);
+  } finally {
+    if (btn) btn.classList.remove("spin");
+  }
 };
 /* لو الصفحة اللي شغالة قديمة، نقوله بصراحة */
 (function checkBuild(){
