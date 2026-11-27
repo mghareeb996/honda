@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="format-detection" content="telephone=no">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -62,8 +62,20 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="data.js"></script>
-<script src="api.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=6"></script>
+<script src="api.js?v=6"></script>
+<script src="app.js?v=6"></script>
+<script>
+/* تسجيل السيرفس وركر + إعادة تحميل مرة واحدة لما نسخة جديدة تتفعل */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (swReloaded) return;
+    swReloaded = true;
+    location.reload();
+  });
+}
+</script>
 </body>
 </html>

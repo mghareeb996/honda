@@ -2,12 +2,15 @@
    البيانات دلوقتي من لقطة الشيت (data.js). لما الباك اند يشتغل،
    بيتغير مصدر القراءة والكتابة في مكان واحد بس: DATASOURCE تحت. */
 
-const S = window.SNAPSHOT;
-const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
 const STORE_KEY = "honda_queue_v1";
 
 const CONFIG = { mode: HONDA_API.ready ? "live" : "demo" };   // "demo" = بيانات نموذج، "live" = الباك اند بتاع Apps Script
-const state = { tab: "add", seg: "petrol", logSeg: "petrol", queue: loadQueue() };
+/* في وضع الشيت مفيش أي بيانات نمو في الصفحة — البيانات بتيجي من الشيت بس */
+const S = (CONFIG.mode === "live")
+  ? { summary: {}, petrol: [], oil: [], maintenance: [], prices: (window.SNAPSHOT || {}).prices || {"80":20.75,"92":22.25,"95":24} }
+  : window.SNAPSHOT;
+const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
+const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, queue: loadQueue() };
 let unlocked = (CONFIG.mode !== "live");
 
 /* ---------- helpers ---------- */
@@ -375,6 +378,14 @@ function wireMaint(){
 
 /* ---------- tab 2: status ---------- */
 function renderStatus(){
+  if (CONFIG.mode === "live" && !S.petrol.length && !S.oil.length && !S.maintenance.length){
+    $("#view").innerHTML = `<div class="card" style="margin-top:18px">
+      <h2>مفيش بيانات من الشيت</h2>
+      <p class="hint">التطبيق متوصل بالشيت بس لسه مقراش حاجة. اضغط تحديث.</p>
+      <button class="btn primary" id="empty-refresh">تحديث</button></div>`;
+    $("#empty-refresh").onclick = () => loadLive();
+    return;
+  }
   const sum = S.summary, last = lastPetrol();
   const odo = currentOdo() ?? (last && last.odo);
   const nextOil = sum.next_oil;
@@ -445,40 +456,76 @@ function renderStatus(){
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
 }
 
-/* ---------- tab 3: log ---------- */
+/* ---------- tab 3: log (مجموعة بالشهور، الشهر الحالي مفتوح) ---------- */
+const MONTH_KEY = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+function monthLabel(key){
+  if (key === "none") return "بدون تاريخ";
+  const [y, m] = key.split("-");
+  return `${AR_MONTHS[Number(m)-1]} ${y}`;
+}
+function groupByMonth(list){
+  const groups = new Map();
+  list.forEach(r => {
+    const d = parseSheetDate(r.date);
+    const key = d ? MONTH_KEY(d) : "none";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  });
+  return [...groups.entries()].sort((a, b) => {
+    if (a[0] === "none") return 1;
+    if (b[0] === "none") return -1;
+    return b[0].localeCompare(a[0]);          // الأحدث الأول
+  });
+}
 function renderLog(){
   const queued = state.queue.slice().reverse();
-  const segs = [["petrol","بنزين"],["oil","زيت وفلتر"],["maint","صيانة"]];
-  let rows = "";
-  if (state.logSeg === "petrol"){
-    rows = [...S.petrol].reverse().map(p => `
+  const segs = [["petrol","بنزين","تفويلة"],["oil","زيت وفلتر","بند"],["maint","صيانة","بند"]];
+  const seg = state.logSeg;
+  const unit = (segs.find(x => x[0] === seg) || ["","","بند"])[2];
+  const source = seg === "petrol" ? S.petrol : seg === "oil" ? S.oil : S.maintenance;
+  const rowHtml = r => {
+    if (seg === "petrol") return `
       <div class="entry">
-        <div class="entry-top"><span class="entry-date">${shortDate(p.date)}</span><span class="entry-amt">${fmt(p.amount)} ج</span></div>
+        <div class="entry-top"><span class="entry-date">${shortDate(r.date)}</span><span class="entry-amt">${fmt(r.amount)} ج</span></div>
         <div class="entry-meta">
-          <span class="chip">${fmt(p.litres,2)} لتر</span>
-          <span class="chip">${p.fuel}</span>
-          <span class="chip">${fmt(p.odo)} كم</span>
-          ${p.km ? `<span class="chip">${fmt(p.km)} كم مشوار</span>` : ""}
-          ${p.kmpl ? `<span class="chip good">${fmt(p.kmpl,2)} كم/لتر</span>` : ""}
-          <span class="chip">${p.usage || ""}</span>
+          <span class="chip">${fmt(r.litres,2)} لتر</span>
+          <span class="chip">${r.fuel}</span>
+          <span class="chip">${fmt(r.odo)} كم</span>
+          ${r.km ? `<span class="chip">${fmt(r.km)} كم مشوار</span>` : ""}
+          ${r.kmpl ? `<span class="chip good">${fmt(r.kmpl,2)} كم/لتر</span>` : ""}
+          <span class="chip">${r.usage || ""}</span>
         </div>
-      </div>`).join("");
-  }
-  if (state.logSeg === "oil"){
-    rows = [...S.oil].reverse().map(o => `
+      </div>`;
+    if (seg === "oil") return `
       <div class="entry">
-        <div class="entry-top"><span class="entry-date">${shortDate(o.date)}</span><span class="entry-amt">${fmt(o.amount)} ج</span></div>
-        <div class="entry-meta"><span class="chip">${o.item}</span><span class="chip">${fmt(o.odo)} كم</span>
-        ${o.next_km ? `<span class="chip">الجاي عند ${fmt(o.next_km)}</span>` : ""}</div>
-      </div>`).join("");
-  }
-  if (state.logSeg === "maint"){
-    rows = [...S.maintenance].reverse().map(m => `
+        <div class="entry-top"><span class="entry-date">${shortDate(r.date)}</span><span class="entry-amt">${fmt(r.amount)} ج</span></div>
+        <div class="entry-meta"><span class="chip">${r.item}</span><span class="chip">${fmt(r.odo)} كم</span>
+        ${r.next_km ? `<span class="chip">الجاي عند ${fmt(r.next_km)}</span>` : ""}</div>
+      </div>`;
+    return `
       <div class="entry">
-        <div class="entry-top"><span class="entry-date">${shortDate(m.date)}</span><span class="entry-amt">${fmt(m.amount)} ج</span></div>
-        <div class="entry-meta"><span class="chip">${m.cat}</span><span class="chip" style="max-width:100%">${m.item}</span></div>
-      </div>`).join("");
-  }
+        <div class="entry-top"><span class="entry-date">${shortDate(r.date)}</span><span class="entry-amt">${fmt(r.amount)} ج</span></div>
+        <div class="entry-meta"><span class="chip">${r.cat}</span><span class="chip" style="max-width:100%">${r.item}</span></div>
+      </div>`;
+  };
+  const curKey = MONTH_KEY(new Date());
+  const isOpen = key => {
+    const id = seg + ":" + key;
+    return state.openMonths[id] !== undefined ? state.openMonths[id] : key === curKey;
+  };
+  const groups = groupByMonth([...(source || [])].reverse());
+  const groupsHtml = groups.map(([key, rows]) => {
+    const total = rows.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+    const open = isOpen(key);
+    return `<div class="mgroup${open ? " open" : ""}">
+      <button class="mhead" data-mk="${key}">
+        <span class="chev">▸</span>
+        <span class="mname">${monthLabel(key)}</span>
+        <span class="mmeta">${rows.length} ${unit} · ${fmt(total)} ج</span>
+      </button>
+      <div class="mlist">${rows.map(rowHtml).join("")}</div>
+    </div>`;
+  }).join("");
   const queuedHtml = queued.length ? `<div class="section-title">في الانتظار (من التطبيق)</div>
     ${queued.map(q => `<div class="entry"><div class="entry-top">
       <span class="entry-date">${q.item || (q.kind === "petrol" ? "تفويلة" : "")} · ${shortDate(q.date)}</span>
@@ -487,11 +534,15 @@ function renderLog(){
       ${q.odo ? `<span class="chip">${fmt(q.odo)} كم</span>` : ""}</div></div>`).join("")}` : "";
 
   $("#view").innerHTML = `
-    <div class="seg">${segs.map(([id,label]) => `<button data-log="${id}" class="${state.logSeg===id?"on":""}">${label}</button>`).join("")}</div>
+    <div class="seg">${segs.map(([id, label]) => `<button data-log="${id}" class="${state.logSeg===id?"on":""}">${label}</button>`).join("")}</div>
     ${queuedHtml}
     <div class="section-title">من الشيت</div>
-    <div class="list">${rows || `<p class="muted small">مفيش سجلات</p>`}</div>`;
+    ${groupsHtml || `<div class="list"><p class="muted small">مفيش سجلات</p></div>`}`;
   $$("#view .seg button").forEach(b => b.onclick = () => { state.logSeg = b.dataset.log; render(); });
+  $$("#view .mhead").forEach(b => b.onclick = () => {
+    const open = b.parentElement.classList.toggle("open");
+    state.openMonths[seg + ":" + b.dataset.mk] = open;
+  });
 }
 
 /* ---------- boot ---------- */
