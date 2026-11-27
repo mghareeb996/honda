@@ -15,7 +15,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v10";
+const APP_VER = "v11";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -484,11 +484,11 @@ function renderStatus(){
       </div>
     </div>
 
-    <div class="card">
+    ${(S.months && S.months.length) ? `<div class="card">
       <h2>${ic("calendar")} البنزين شهريًا</h2>
-      ${(S.months || []).map(m => `<div class="pitem" style="padding:7px 0;border-bottom:1px solid var(--line)">
+      ${S.months.map(m => `<div class="pitem" style="padding:7px 0;border-bottom:1px solid var(--line)">
         <span class="muted">${m.month}</span><b>${fmt(m.fuel)} ج · ${fmt(m.km)} كم · ${fmt(m.kmpl,2)} كم/لتر</b></div>`).join("")}
-    </div>
+    </div>` : ""}
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
 }
 
