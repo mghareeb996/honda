@@ -15,7 +15,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v9";
+const APP_VER = "v10";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -94,7 +94,8 @@ function readErrorText(e){
   return "الشيت رد بخطأ: " + ((e && e.message) || code || "غير معروف");
 }
 async function loadLive(quiet=false){
-  if (!HONDA_API.ready || !HONDA_API.hasCode) return false;
+  if (!HONDA_API.ready) return false;
+  if (REQUIRE_CODE && !HONDA_API.hasCode) return false;
   try {
     const d = await HONDA_API.read();
     Object.assign(S, {
