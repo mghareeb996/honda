@@ -15,7 +15,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v12";
+const APP_VER = "v13";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -178,7 +178,12 @@ async function submit(entry){
       await loadLive(true);
       return "sent";
     }
-    catch (e) { state.queue.push({ ...entry, at: new Date().toISOString() }); saveQueue(); return "queued"; }
+    catch (e) {
+      state.queue.push({ ...entry, at: new Date().toISOString() });
+      saveQueue();
+      showErr("الإضافة اتخزنت على الموبايل بس — مش مرفوعة للشيت · " + ((e && e.code) || (e && e.message) || "fail"));
+      return "queued";
+    }
   }
   state.queue.push({ ...entry, at: new Date().toISOString() });
   saveQueue();
@@ -587,8 +592,7 @@ $("#tabbar").addEventListener("click", e => {
   state.tab = b.dataset.tab; render();
 });
 function reloadIfNewer(){
-  return fetch("version.json?t=" + Date.now(), { cache: "no-store" })
-    .then(r => r.json())
+  return withTimeout(fetch("version.json?bypass=1&t=" + Date.now(), { cache: "no-store" }).then(r => r.json()), 4000)
     .then(j => {
       if (j && j.build && j.build !== APP_VER) { location.reload(); return true; }
       return false;
@@ -599,28 +603,78 @@ $("#refresh-btn").onclick = async () => {
   const btn = $("#refresh-btn");
   if (btn && btn.classList.contains("spin")) return;
   if (btn) btn.classList.add("spin");
+  showErr("");
+  toast("بيقرأ من الشيت…");
   try {
     if (CONFIG.mode === "live") {
-      const newer = await reloadIfNewer();
-      if (newer) return;
-      const ok = await loadLive();
-      if (!ok) toast(readErrorText(lastReadError), true);
+      let ok = false;
+      try {
+        ok = await withTimeout(loadLive(), 14000, "timeout");
+      } catch (e) {
+        lastReadError = e;
+        ok = false;
+      }
+      if (!ok) {
+        const code = (lastReadError && lastReadError.code) || "";
+        const msg = readErrorText(lastReadError);
+        toast(msg, true);
+        showErr(msg + (code ? " · " + code : ""));
+      } else {
+        showErr("");
+      }
+      reloadIfNewer();               // مش بنستناها — لو فيه نسخة أحدث بيعمل ريلود لوحده
       return;
     }
     setSyncLine();
     render();
     toast("اتحدّث");
   } catch (e) {
-    toast("مش قادر أحدّث — جرّب تاني", true);
+    const msg = "مش قادر أحدّث — جرّب تاني";
+    toast(msg, true);
+    showErr(msg + " · " + ((e && e.message) || "exception"));
   } finally {
     if (btn) btn.classList.remove("spin");
   }
 };
+/* أي عملية شبكة ليها سقف زمني — مفيش انتظار لانهائي */
+function withTimeout(promise, ms, code){
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(Object.assign(new Error(code || "timeout"), { code: code || "timeout" })), ms);
+    Promise.resolve(promise).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+function showErr(msg){
+  const el = document.getElementById("err-banner");
+  if (!el) return;
+  if (!msg) { el.style.display = "none"; el.innerHTML = ""; return; }
+  el.innerHTML = '<span class="eb-txt"></span>' +
+    '<button type="button" id="eb-diag">تشخيص</button>' +
+    '<button type="button" id="eb-close">×</button>';
+  el.querySelector(".eb-txt").textContent = APP_VER + " · " + msg;
+  el.style.display = "flex";
+  el.querySelector("#eb-close").onclick = () => showErr("");
+  el.querySelector("#eb-diag").onclick = () => { el.querySelector(".eb-txt").textContent = APP_VER + " · بجرب الاتصال…"; diagnose(); };
+}
+/* بيجرب التلات طرق وبيوري نتيجة كل واحدة */
+async function diagnose(){
+  const out = [];
+  try { await withTimeout(HONDA_API._jsonpRead(), 9000); out.push("jsonp ok"); }
+  catch (e) { out.push("jsonp " + ((e && e.code) || "fail")); }
+  try { const r = await withTimeout(fetch(HONDA_API._readUrl("read"), { cache: "no-store" }), 9000); const j = await r.json(); out.push("fetch " + (j && j.ok ? "ok" : (j && j.error) || "bad")); }
+  catch (e) { out.push("fetch " + ((e && e.code) || (e && e.name) || "fail")); }
+  try { await withTimeout(HONDA_API._iframePost({ kind: "ping" }), 9000); out.push("post ok"); }
+  catch (e) { out.push("post " + ((e && e.code) || "fail")); }
+  const el = document.getElementById("err-banner");
+  if (el) { const t = el.querySelector(".eb-txt"); if (t) t.textContent = APP_VER + " · " + out.join(" · "); }
+}
+
 /* لو الصفحة اللي شغالة قديمة، نقوله بصراحة */
 (function checkBuild(){
   try {
-    fetch("version.json?t=" + Date.now(), { cache: "no-store" })
-      .then(r => r.json())
+    withTimeout(fetch("version.json?bypass=1&t=" + Date.now(), { cache: "no-store" }).then(r => r.json()), 4000)
       .then(j => {
         if (!j || !j.build || j.build === APP_VER) return;
         const bar = document.getElementById("update-bar");

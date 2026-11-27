@@ -142,3 +142,10 @@ h1 .heart{width:13px;height:13px;color:#3b82f6;vertical-align:-1px;margin-inline
 /* سهم التحديث بيلف وهو بيقرأ + احترام شريط الحالة في الآيفون */
 .icon-btn.spin svg{animation:honda-spin .9s linear infinite}
 @keyframes honda-spin{to{transform:rotate(360deg)}}
+
+/* شريط خطأ ثابت لحد ما يتقفل — عشان أي مشكلة تبان وتتصور */
+#err-banner{position:sticky;top:0;z-index:31;background:#3b1418;color:#ffc9c9;font-size:12px;line-height:1.5;
+  padding:9px 12px;border-bottom:1px solid #7a2027;display:flex;gap:8px;align-items:flex-start}
+#err-banner .eb-txt{flex:1;word-break:break-word;user-select:text;-webkit-user-select:text}
+#err-banner button{background:transparent;border:1px solid #7a2027;color:#ffc9c9;border-radius:8px;
+  font:inherit;font-size:11.5px;padding:3px 8px;cursor:pointer;white-space:nowrap}

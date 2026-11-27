@@ -64,29 +64,63 @@ const HONDA_API = {
   async read(){
     if (!this.ready) throw Object.assign(new Error("no api"), { code: "no api" });
     let first = null;
-    try { return await this._fetchRead(); }
+    try { return await this._jsonpRead(); }     // JSONP: مش بيتأثر بـ CORS — الأنسب لسفاري/الآيفون
     catch (err) {
       first = err;
-      if (err.code === "unauthorized" || err.code === "no api") throw err;   // الكود غلط — مفيش فايدة من محاولة تانية
+      if (err.code === "unauthorized" || err.code === "no api") throw err;
     }
-    try { return await this._jsonpRead(); }
+    try { return await this._fetchRead(); }
     catch (err) {
       const known = err.code && err.code !== "network" && err.code !== "timeout";
       throw known ? err : (first || err);
     }
   },
 
+  /* إرسال من غير ما نقرا الرد (فورم مخفي) — بيمشي حتى لو fetch اتمنع */
+  _iframePost(entry){
+    return new Promise((resolve, reject) => {
+      const name = "hondaPost_" + Math.random().toString(36).slice(2);
+      const ifr = document.createElement("iframe");
+      ifr.name = name; ifr.style.display = "none";
+      const form = document.createElement("form");
+      form.method = "POST"; form.action = this.cfg.url; form.target = name; form.style.display = "none";
+      Object.keys(entry || {}).forEach(k => {
+        const i = document.createElement("input");
+        i.type = "hidden"; i.name = k; i.value = String(entry[k] == null ? "" : entry[k]);
+        form.appendChild(i);
+      });
+      const c = document.createElement("input");
+      c.type = "hidden"; c.name = "code"; c.value = this.cfg.code || "";
+      form.appendChild(c);
+      document.body.appendChild(ifr); document.body.appendChild(form);
+      let done = false;
+      const finish = ok => {
+        if (done) return; done = true;
+        setTimeout(() => { try { form.remove(); ifr.remove(); } catch (_) {} }, 2000);
+        ok ? resolve({ ok: true, via: "iframe" }) : reject(Object.assign(new Error("network"), { code: "network" }));
+      };
+      ifr.onload = () => finish(true);
+      setTimeout(() => finish(false), 12000);
+      try { form.submit(); } catch (e) { finish(false); }
+    });
+  },
+
   /* كتابة سطر جديد */
   async append(entry) {
-    if (!this.ready) throw new Error("no api");
-    const res = await fetch(this.cfg.url, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },   // مش application/json — عشان مفيش preflight
-      body: JSON.stringify({ ...entry, code: this.cfg.code })
-    });
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "rejected");
-    return data;
+    if (!this.ready) throw Object.assign(new Error("no api"), { code: "no api" });
+    try {
+      const res = await fetch(this.cfg.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },   // مش application/json — عشان مفيش preflight
+        body: JSON.stringify({ ...entry, code: this.cfg.code })
+      });
+      const data = await res.json();
+      if (!data.ok) throw Object.assign(new Error(data.error || "rejected"), { code: data.error || "rejected" });
+      return data;
+    } catch (err) {
+      if (err && err.code && err.code !== "network" && err.code !== "timeout") throw err;   // رد من الشيت نفسه
+      return await this._iframePost(entry);      // خطة تانية: فورم مخفي من غير CORS
+    }
   }
 };
 
