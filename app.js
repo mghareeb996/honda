@@ -157,7 +157,8 @@ function setSyncLine(serverTime){
     $("#sync-time").textContent = "مقفول — اكتب الكود";
     return;
   }
-  const now = serverTime ? new Date(serverTime) : new Date();
+  let now = serverTime ? new Date(serverTime) : new Date();
+  if (isNaN(now.getTime())) now = new Date();
   const t = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
   $("#sync-time").textContent = `آخر قراءة ${t}`;
   $("#sync-line").firstChild.textContent = CONFIG.mode === "live" ? "بيانات الشيت · " : "بيانات نموذج · ";
