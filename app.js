@@ -36,6 +36,13 @@ function lastPetrol(){
   const list = [...S.petrol].filter(p => p.odo);
   return list.length ? list[list.length-1] : null;
 }
+/* العداد الحالي = أعلى قراءة مسجلة في البنزين أو الزيت (اللي أكبر) */
+function currentOdo(){
+  const cands = [];
+  if (S.summary && typeof S.summary.odo === "number") cands.push(S.summary.odo);
+  [...S.petrol, ...S.oil].forEach(r => { if (r && typeof r.odo === "number" && r.odo > 0) cands.push(r.odo); });
+  return cands.length ? Math.max(...cands) : null;
+}
 function monthSpend(now = new Date()){
   return S.petrol.reduce((sum, p) => {
     const d = parseSheetDate(p.date);
@@ -142,6 +149,11 @@ async function submit(entry){
 
 /* ---------- shell ---------- */
 function setSyncLine(serverTime){
+  if (CONFIG.mode === "live" && !unlocked) {
+    $("#sync-line").firstChild.textContent = "بيانات الشيت · ";
+    $("#sync-time").textContent = "مقفول — اكتب الكود";
+    return;
+  }
   const now = serverTime ? new Date(serverTime) : new Date();
   const t = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
   $("#sync-time").textContent = `آخر قراءة ${t}`;
@@ -364,8 +376,9 @@ function wireMaint(){
 /* ---------- tab 2: status ---------- */
 function renderStatus(){
   const sum = S.summary, last = lastPetrol();
-  const odo = sum.odo ?? (last && last.odo);
-  const nextOil = sum.next_oil, kmLeft = sum.km_left;
+  const odo = currentOdo() ?? (last && last.odo);
+  const nextOil = sum.next_oil;
+  const kmLeft = (nextOil != null && odo != null) ? (nextOil - odo) : sum.km_left;
   const interval = 4000;
   const left = Math.max(0, Math.min(interval, kmLeft ?? interval));
   const pct = Math.round(left / interval * 100);   // البار بيبين اللي فاضل مش اللي اتصرف
