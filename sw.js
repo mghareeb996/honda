@@ -1,6 +1,6 @@
 /* service worker — بيخلي التطبيق يفتح من غير نت (شل التطبيق بس، البيانات بتيجي من الشيت) */
-const CACHE = "honda-v7";
-const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./api.js", "./data.js",
+const CACHE = "honda-v8";
+const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./api.js", "./data.js", "./version.json",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 
 self.addEventListener("install", e => {
@@ -16,6 +16,15 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;  // الباك اند بيمشي على الشبكة
+  /* صفحة التطبيق نفسها: الشبكة الأول عشان أي نسخة جديدة توصل فورًا */
+  if (e.request.mode === "navigate") {
+    e.respondWith(fetch(e.request).then(res => {
+      const copy = res.clone();
+      caches.open(CACHE).then(c => c.put(e.request, copy));
+      return res;
+    }).catch(() => caches.match(e.request).then(hit => hit || caches.match("./index.html"))));
+    return;
+  }
   e.respondWith(
     caches.match(e.request)
       .then(hit => hit || fetch(e.request).then(res => {

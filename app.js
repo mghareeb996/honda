@@ -12,7 +12,7 @@ const S = (CONFIG.mode === "live")
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
 const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, queue: loadQueue() };
 let unlocked = (CONFIG.mode !== "live");
-const APP_VER = "v7";
+const APP_VER = "v8";
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -120,10 +120,11 @@ function codeGate(msg, detail){
     <div class="card" style="margin-top:18px">
       <h2>كود التطبيق</h2>
       <p class="hint" id="gate-msg">${msg || "ده الكود اللي بيحمي شيتك — أرقام بس، وبيتخزن على الموبايل بس. أول مرة بتختاره إنت (٤ أرقام على الأقل) وبعد كده بتكتبه زي ما هو."}</p>
+      <p class="hint" style="opacity:.75"><b>إصدار التطبيق: ${APP_VER}</b>${detail ? " · " + detail : ""}</p>
       <div class="field"><label>الكود</label><input type="password" id="code-in" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
       <button class="btn primary" id="code-save">دخول</button>
+      <p class="hint" id="gate-busy" style="display:none;margin-top:8px">بنتأكد من الكود… استنى ثانية</p>
       <button class="btn ghost" id="code-reset" style="margin-top:8px;width:100%">امسح الكود المحفوظ وجرّب من جديد</button>
-      <p class="hint" style="opacity:.6;margin-top:8px">الإصدار ${APP_VER}${detail ? " · " + detail : ""}</p>
     </div>`;
   let busy = false;
   const fail = (msg, detail) => {
@@ -138,6 +139,7 @@ function codeGate(msg, detail){
     busy = true;
     const btn = $("#code-save");
     if (btn) { btn.disabled = true; btn.textContent = "بيفتح…"; }
+    const busyLine = $("#gate-busy"); if (busyLine) busyLine.style.display = "";
     try {
       HONDA_API.setCode(v);
       lastReadError = null;
@@ -585,6 +587,22 @@ $("#refresh-btn").onclick = async () => {
   setSyncLine();
   render();
 };
+/* لو الصفحة اللي شغالة قديمة، نقوله بصراحة */
+(function checkBuild(){
+  try {
+    fetch("version.json?t=" + Date.now(), { cache: "no-store" })
+      .then(r => r.json())
+      .then(j => {
+        if (!j || !j.build || j.build === APP_VER) return;
+        const bar = document.getElementById("update-bar");
+        if (!bar) return;
+        bar.textContent = "فيه نسخة أحدث من التطبيق (" + j.build + ") — اقفل التطبيق من مبدّل التطبيقات وافتحه تاني";
+        bar.style.display = "block";
+      })
+      .catch(() => {});
+  } catch (_) {}
+})();
+
 const [hashTab, hashSeg] = (location.hash || "").replace("#", "").split("/");
 if (["add","status","log"].includes(hashTab)) state.tab = hashTab;
 if (["petrol","oil","maint"].includes(hashSeg)) state.seg = hashSeg;
