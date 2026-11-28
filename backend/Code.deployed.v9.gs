@@ -171,6 +171,16 @@ function appendMaint_(d) {
   return { row: row, values: sh.getRange(row, 1, 1, 6).getDisplayValues()[0] };
 }
 
+/* ---------- أعلى عداد مسجل (بنزين + زيت) — أي سطر أقل منه بيترفض ---------- */
+function minOdo_() {
+  const p = sheet_('petrol'), o = sheet_('oil');
+  const pv = p.getRange(2, 5, Math.max(p.getLastRow() - 1, 1), 1).getValues();   // Petrol!E
+  const ov = o.getRange(2, 4, Math.max(o.getLastRow() - 1, 1), 1).getValues();   // Oil and Filter!D
+  let max = 0;
+  pv.concat(ov).forEach(function (r) { const v = n_(r[0]); if (v && v > max) max = v; });
+  return max;
+}
+
 /* ---------- endpoints ---------- */
 function doGet(e) {
   const p = e.parameter || {};
@@ -189,6 +199,13 @@ function doPost(e) {
     let d = {};
     try { d = JSON.parse(e.postData.contents); } catch (_) { d = e.parameter || {}; }
     if (!checkCode_(d.code)) return json_({ ok: false, error: 'unauthorized' });
+    /* العداد مينفعش يقل عن أعلى قراءة مسجلة — حتى لو حد بعت على طول للرابط */
+    const odoIn = n_(d.odo);
+    if ((d.kind === 'petrol' || d.kind === 'oil') && !odoIn) return json_({ ok: false, error: 'odo_required' });
+    if (odoIn) {
+      const min = minOdo_();
+      if (min && odoIn < min) return json_({ ok: false, error: 'odo_low', min: min });
+    }
     if (d.kind === 'petrol') return json_({ ok: true, ...appendPetrol_(d) });
     if (d.kind === 'oil') return json_({ ok: true, ...appendOil_(d) });
     if (d.kind === 'maint') return json_({ ok: true, ...appendMaint_(d) });

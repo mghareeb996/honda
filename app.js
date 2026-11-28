@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v18";
+const APP_VER = "v19";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -76,6 +76,23 @@ function currentOdo(){
   [...S.petrol, ...S.oil].forEach(r => { if (r && typeof r.odo === "number" && r.odo > 0) cands.push(r.odo); });
   return cands.length ? Math.max(...cands) : null;
 }
+/* أقل عدد كيلوات مسموح في أي سطر جديد = أعلى قراءة مسجلة (بنزين أو زيت) */
+function minOdo(){
+  const c = currentOdo();
+  return (c && c > 0) ? Math.round(c) : null;
+}
+function odoLowMessage(){
+  const m = minOdo();
+  return m ? "العداد أقل من آخر قراءة مسجلة (" + fmt(m) + " كم) — اكتب قراءة العداد الصح" : "العداد أقل من آخر قراءة مسجلة";
+}
+function odoTooLow(odo){
+  const m = minOdo();
+  if (!m || !odo || Number(odo) >= m) return false;
+  const msg = odoLowMessage();
+  showErr(msg); toast(msg, true);
+  return true;
+}
+
 function monthSpend(now = new Date()){
   return S.petrol.reduce((sum, p) => {
     const d = parseSheetDate(p.date);
@@ -266,6 +283,11 @@ async function submit(entry){
     try {
       r = await withTimeout(HONDA_API.append(entry), 30000, "timeout");
     } catch (e) {
+      if (e && e.code === "odo_low") {
+        const msg = odoLowMessage();
+        showErr(msg + " · الشيت رفض السطر");
+        return "rejected";
+      }
       queueEntry(entry, "queued");
       const msg = "الإضافة اتخزنت على الموبايل — مش مرفوعة للشيت";
       showErr(msg + " · " + ((e && e.code) || (e && e.message) || "fail"));
@@ -399,7 +421,7 @@ function petrolForm(){
 
     <div class="field">
       <label>عدد الكيلوات (العداد)</label>
-      <input type="number" id="f-odo" inputmode="numeric" placeholder="${currentOdo() ? Math.round(currentOdo()) : (last ? Math.round(last.odo) : "")}">
+      <input type="number" id="f-odo" inputmode="numeric" min="${minOdo() || ""}" placeholder="${currentOdo() ? Math.round(currentOdo()) : (last ? Math.round(last.odo) : "")}">
       <div class="hint" id="odo-hint">${last ? `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` : ""}</div>
     </div>
 
@@ -446,8 +468,9 @@ function wirePetrol(){
     $("#p-l100").textContent = (km !== null && litres && km > 0) ? `${fmt(litres/km*100,2)}` : "—";
     $("#p-cpk").textContent = (km !== null && km > 0 && amount) ? `${fmt(amount/km,2)} ج` : "—";
     const hint = $("#odo-hint");
-    if (odo && last && odo < last.odo) { hint.className = "hint warn"; hint.textContent = `العداد أقل من آخر قراءة (${fmt(last.odo)})`; }
-    else if (last) { hint.className = "hint"; hint.textContent = `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}`; }
+    const mn = minOdo();
+    if (odo && mn && odo < mn) { hint.className = "hint warn"; hint.textContent = `العداد أقل من آخر قراءة مسجلة (${fmt(mn)} كم) — مش هيتحفظ`; }
+    else if (last) { hint.className = "hint"; hint.textContent = `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` + (mn ? ` · أقل قراءة مسموحة: ${fmt(mn)} كم` : ""); }
   };
   Object.values(els).forEach(e => e.addEventListener("input", upd));
   upd();
@@ -456,10 +479,12 @@ function wirePetrol(){
     const amount = num(els.amount.value), odo = num(els.odo.value);
     if (!amount || amount <= 0) return toast("اكتب المبلغ الأول", true);
     if (!odo || odo <= 0) return toast("اكتب قراءة العداد", true);
+    if (odoTooLow(odo)) return;
     const out = await saveFlow($("#save-btn"), [{kind:"petrol", date:els.date.value, amount, fuel:els.fuel.value, odo,
       full:els.full.value, usage:els.usage.value}]);
     const r = out[0];
     if (r === "sent") { toast("اتسجلت في الشيت ✅"); renderAdd(); }
+    else if (r === "rejected") { /* الرسالة ظاهرة في الشريط الأحمر */ }
     else if (r === "queued") toast("اتخزنت على الموبايل — مش مرفوعة للشيت", true);
     else toast("اتبعتت للشيت — لسه بيتأكد، بص على السجل", true);
   };
@@ -477,8 +502,8 @@ function oilForm(){
     </div>
     <div class="field">
       <label>عدد الكيلوات عند التغيير</label>
-      <input type="number" id="f-odo" inputmode="numeric" placeholder="${lastOil ? Math.round(lastOil.odo) : ""}">
-      <div class="hint">${lastOil ? `آخر تغيير: ${fmt(lastOil.odo)} — ${shortDate(lastOil.date)}` : ""}</div>
+      <input type="number" id="f-odo" inputmode="numeric" min="${minOdo() || ""}" placeholder="${lastOil ? Math.round(lastOil.odo) : ""}">
+      <div class="hint">${lastOil ? `آخر تغيير: ${fmt(lastOil.odo)} — ${shortDate(lastOil.date)}` : ""}${minOdo() ? ` · أقل قراءة مسموحة: ${fmt(minOdo())} كم` : ""}</div>
     </div>
     <div class="field">
       <label>تحب تضيفهم إزاي؟</label>
@@ -503,6 +528,7 @@ function wireOil(){
     if (!item) return toast("اكتب نوع الصيانة", true);
     if (!amount) return toast("اكتب المبلغ", true);
     if (!odo) return toast("اكتب قراءة العداد", true);
+    if (odoTooLow(odo)) return;
     const rows = [{item, amount}];
     if (split.value === "two"){
       const fa = num($("#f-filter-amount").value);
@@ -513,6 +539,7 @@ function wireOil(){
     const out = await saveFlow($("#save-btn"), rows.map(r => ({kind:"oil", date:$("#f-date").value, item:r.item, amount:r.amount, odo})));
     const sent = out.every(x => x === "sent");
     if (sent) { toast(rows.length === 2 ? "اتسجلوا سطرين في الشيت ✅" : "اتسجلت في الشيت ✅"); renderAdd(); }
+    else if (out.some(x => x === "rejected")) { /* الرسالة ظاهرة في الشريط الأحمر */ }
     else if (out.some(x => x === "queued")) toast("في سطور اتخزنت على الموبايل — مش مرفوعة للشيت", true);
     else toast("اتبعتت للشيت — لسه بيتأكد، بص على السجل", true);
   };
@@ -539,6 +566,8 @@ function wireMaint(){
     const item = $("#f-item").value.trim(), amount = num($("#f-amount").value);
     if (!item) return toast("اكتب الصيانة", true);
     if (!amount) return toast("اكتب المبلغ", true);
+    const mOdo = num($("#f-odo").value);
+    if (mOdo && odoTooLow(mOdo)) return;
     const out = await saveFlow($("#save-btn"), [{kind:"maint", date:$("#f-date").value, item, cat:$("#f-cat").value,
       amount, odo:num($("#f-odo").value), notes:$("#f-notes").value.trim()}]);
     const r = out[0];
