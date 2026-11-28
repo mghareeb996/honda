@@ -58,7 +58,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v31";
+const APP_VER = "v32";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -888,7 +888,7 @@ function renderStatus(){
         <button class="btn ghost" id="exp-xlsx">Excel</button>
         <button class="btn ghost" id="exp-pdf">PDF</button>
       </div>
-      <p class="hint">PDF: هتفتح صفحة الطباعة — اختار "Save to Files" أو شارك كـ PDF.</p>
+      <p class="hint">PDF: بيتعمل جوه التطبيق، وبعدين اضغط "حفظ / مشاركة" واختار Save to Files.</p>
     </div>
 
     <div class="card">
@@ -929,7 +929,7 @@ function renderStatus(){
 
   const xb = $("#exp-xlsx"), pb = $("#exp-pdf");
   if (xb) xb.onclick = async () => { try { const r = await HONDA_EXPORT.xlsx(S); if (r !== "cancelled") toast("ملف Excel جاهز ✅"); } catch (e) { toast("مش قادر أطلع Excel", true); } };
-  if (pb) pb.onclick = () => { const r = HONDA_EXPORT.pdf(S); if (r === "blocked") toast("المتصفح منع الصفحة — اسمح بالنوافذ", true); };
+  if (pb) pb.onclick = () => { const r = HONDA_EXPORT.pdf(S); if (r === "ready") toast("PDF جاهز"); };
 
   const pushBtn = $("#push-btn");
   if (pushBtn) pushBtn.onclick = async () => {

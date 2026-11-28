@@ -79,15 +79,101 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     return "downloaded";
   }
+
+  /* PDF حقيقي من غير مكتبات: بنرسم الجداول على canvas (المتصفح بيشكّل العربي صح) وبنحط الصفحات JPEG جوه ملف PDF */
+  function renderPages(S){
+    const W = 1240, H = 1754, M = 70, RH = 38;
+    const t = tables(S);
+    const label = { Petrol: "البنزين", "Oil and Filter": "الزيت والفلتر", Maintenance: "الصيانة" };
+    const FONT = '"SF Arabic","Geeza Pro","Segoe UI",Tahoma,Arial,sans-serif';
+    const pages = []; let cv, cx, y;
+    const newPage = () => {
+      cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, W, H);
+      cx.direction = "rtl"; cx.textAlign = "right"; cx.textBaseline = "middle"; y = M; pages.push(cv);
+    };
+    const val = v => v === null || v === undefined ? "" : (typeof v === "number" ? String(Math.round(v * 100) / 100) : String(v).replace(/\\s*-\\s*[^\\d\\s-]+$/, ""));
+    newPage();
+    cx.fillStyle = "#111"; cx.font = "bold 44px " + FONT; cx.fillText("الهوندا — نسخة احتياطية", W - M, y + 20);
+    cx.font = "24px " + FONT; cx.fillStyle = "#555"; cx.fillText(new Date().toLocaleDateString("ar-EG"), W - M, y + 68); y += 120;
+    t.forEach(s => {
+      const cols = s.head.length, cw = (W - 2 * M) / cols;
+      const drawHead = () => {
+        cx.fillStyle = "#e8edf5"; cx.fillRect(M, y, W - 2 * M, RH);
+        cx.fillStyle = "#111"; cx.font = "bold 22px " + FONT;
+        s.head.forEach((h, i) => cx.fillText(h, W - M - i * cw - 10, y + RH / 2));
+        cx.strokeStyle = "#bbb"; cx.strokeRect(M, y, W - 2 * M, RH); y += RH;
+      };
+      if (y + 3 * RH + 60 > H - M) newPage();
+      cx.fillStyle = "#1e3a8a"; cx.font = "bold 32px " + FONT; cx.fillText(label[s.name] || s.name, W - M, y + 20); y += 50;
+      drawHead();
+      s.rows.forEach(r => {
+        if (y + RH > H - M) { newPage(); drawHead(); }
+        cx.fillStyle = "#111"; cx.font = "21px " + FONT;
+        r.forEach((v, i) => {
+          let tx = val(v);
+          const max = cw - 16;
+          while (tx.length > 1 && cx.measureText(tx).width > max) tx = tx.slice(0, -1);
+          cx.fillText(tx, W - M - i * cw - 10, y + RH / 2);
+        });
+        cx.strokeStyle = "#ddd"; cx.beginPath(); cx.moveTo(M, y + RH); cx.lineTo(W - M, y + RH); cx.stroke();
+        y += RH;
+      });
+      y += 40;
+    });
+    return pages;
+  }
+  function pagesToPdf(pages){
+    const enc = new TextEncoder(); const chunks = []; const offs = []; let len = 0;
+    const push = b => { const u = typeof b === "string" ? enc.encode(b) : b; chunks.push(u); len += u.length; };
+    const objs = [];
+    const jpgs = pages.map(c => { const d = c.toDataURL("image/jpeg", 0.82).split(",")[1]; const bin = atob(d); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; });
+    const n = pages.length;
+    push("%PDF-1.4\\n");
+    const add = (num, body) => { offs[num] = len; push(num + " 0 obj\\n"); body.forEach(push); push("\\nendobj\\n"); };
+    add(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
+    add(2, ["<< /Type /Pages /Count " + n + " /Kids [" + pages.map((_, i) => (3 + i * 3) + " 0 R").join(" ") + "] >>"]);
+    pages.forEach((c, i) => {
+      const p = 3 + i * 3, im = p + 1, ct = p + 2;
+      add(p, ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 " + im + " 0 R >> >> /Contents " + ct + " 0 R >>"]);
+      add(im, ["<< /Type /XObject /Subtype /Image /Width " + c.width + " /Height " + c.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpgs[i].length + " >>\\nstream\\n", jpgs[i], "\\nendstream"]);
+      const cs = "q 595.28 0 0 841.89 0 0 cm /Im0 Do Q";
+      add(ct, ["<< /Length " + cs.length + " >>\\nstream\\n" + cs + "\\nendstream"]);
+    });
+    const total = 3 + n * 3, xref = len;
+    push("xref\\n0 " + total + "\\n0000000000 65535 f \\n");
+    for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10, "0") + " 00000 n \\n");
+    push("trailer\\n<< /Size " + total + " /Root 1 0 R >>\\nstartxref\\n" + xref + "\\n%%EOF");
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+  function buildPdfUi(S){
+    const name = "honda-" + new Date().toISOString().slice(0, 10) + ".pdf";
+    const blob = pagesToPdf(renderPages(S));
+    const url = URL.createObjectURL(blob);
+    const ov = document.createElement("div");
+    ov.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px";
+    ov.innerHTML = '<div style="background:var(--card,#16233a);color:var(--text,#fff);border:1px solid var(--line,#2b4a86);border-radius:18px;padding:20px;width:100%;max-width:380px;text-align:center;direction:rtl">' +
+      '<h2 style="margin:0 0 6px;font-size:17px">ملف PDF جاهز ✅</h2><p style="margin:0 0 14px;font-size:13px;opacity:.8">' + Math.round(blob.size / 1024) + ' كيلوبايت</p>' +
+      '<button class="btn" id="pdf-share" style="margin-bottom:10px">حفظ / مشاركة</button>' +
+      '<a class="btn ghost" id="pdf-open" style="display:block;margin-bottom:10px;text-decoration:none;box-sizing:border-box" href="' + url + '" target="_blank">فتح الملف</a>' +
+      '<button class="btn ghost" id="pdf-close">رجوع</button></div>';
+    document.body.appendChild(ov);
+    const close = () => { ov.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+    ov.querySelector("#pdf-close").onclick = close;
+    ov.addEventListener("click", e => { if (e.target === ov) close(); });
+    ov.querySelector("#pdf-share").onclick = async () => {
+      const file = new File([blob], name, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+      }
+      const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    };
+    window.__lastPdf = blob;
+    return "ready";
+  }
   window.HONDA_EXPORT = {
     xlsx: async (S) => deliver(buildXlsx(S), "honda-" + new Date().toISOString().slice(0, 10) + ".xlsx"),
-    pdf: (S) => {
-      const w = window.open("", "_blank");
-      if (!w) return "blocked";
-      w.document.open(); w.document.write(printHtml(S)); w.document.close();
-      setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 400);
-      return "print";
-    },
+    pdf: (S) => buildPdfUi(S),
     _build: buildXlsx, _html: printHtml
   };
 })();
