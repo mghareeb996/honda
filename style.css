@@ -312,3 +312,7 @@ html[data-theme="light"] header.top::after{filter:invert(1) hue-rotate(180deg);o
 .own-grid b{font-family:var(--num);font-size:24px;color:var(--emerald)}.own-grid span{font-size:12px;color:#5d6b60}
 #push-banner{position:fixed;top:10px;left:10px;right:10px;z-index:60;background:var(--cream);color:var(--ink);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;box-shadow:0 8px 24px rgba(0,0,0,.35);border-inline-start:4px solid var(--canary);transform:translateY(-140%);transition:transform .3s}
 #push-banner.show{transform:none}
+.brand-chip{display:block;width:fit-content;margin-top:6px}
+header.top::after{z-index:0;opacity:.7;height:110px;inset:auto 0 -40px 0}
+header.top>*{position:relative;z-index:1}
+html[data-theme="light"] header.top::after{opacity:.35}
