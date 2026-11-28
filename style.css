@@ -168,3 +168,34 @@ h1 .heart{width:13px;height:13px;color:#3b82f6;vertical-align:-1px;margin-inline
   border-radius:12px;padding:11px 12px;font:inherit;font-size:15px}
 .calc-badge{font-size:11px;font-weight:600;color:#0b6b3a;background:#e7f6ec;border-radius:999px;padding:1px 8px;margin-inline-start:6px}
 .calc-badge:empty{display:none}
+
+/* ---------- الوضع النهاري ---------- */
+html[data-theme="light"]{
+  --bg:#f4f6fb; --card:#ffffff; --card2:#eef2f9; --line:#d8e0ee;
+  --text:#0f1a2b; --muted:#5b6b86; --accent:#2563eb; --accent2:#1d4ed8;
+  --good:#0f9d63; --warn:#b45309; --bad:#dc2626;
+}
+html[data-theme="light"] body{background:radial-gradient(1200px 600px at 50% -10%, #e8eefb 0%, var(--bg) 55%) no-repeat, var(--bg)}
+html[data-theme="light"] .logo{background:linear-gradient(160deg,#dbeafe,#eff6ff);border-color:#c7d7f5}
+html[data-theme="light"] .logo svg{color:#2563eb}
+html[data-theme="light"] .card h2{color:#1e3a8a}
+html[data-theme="light"] .card h2 svg{color:#2563eb}
+html[data-theme="light"] .preview{border-color:#c7d7f5}
+html[data-theme="light"] .kpi.accent,
+html[data-theme="light"] .card.alert{background:linear-gradient(160deg,#eef4ff,#e6eefc);border-color:#c7d7f5}
+html[data-theme="light"] .bar{background:#e6ecf6}
+html[data-theme="light"] .entry-date{color:#1e3a8a}
+html[data-theme="light"] .chip{color:#41527a;background:#eef2f9}
+html[data-theme="light"] .chip.good{color:#0b6b3a;border-color:#b7e4c7;background:#e7f6ec}
+html[data-theme="light"] .chip.demo{color:#8a5a00;border-color:#f0d9a8;background:#fdf5e3}
+html[data-theme="light"] .tab.active{color:#1d4ed8;background:#e6eefc}
+html[data-theme="light"] .toast{background:#ffffff;border-color:#c7d7f5;color:#0f1a2b;box-shadow:0 12px 30px rgba(15,26,43,.18)}
+html[data-theme="light"] .toast.bad{background:#fee2e2;border-color:#fca5a5;color:#7f1d1d}
+html[data-theme="light"] .demo-banner{background:#fff7e6;border-color:#f2d9a0;color:#7a5a10}
+html[data-theme="light"] .demo-banner.live{background:#e9f9ef;border-color:#b7e4c7;color:#0b6b3a}
+html[data-theme="light"] #update-bar{background:#fff7e6;color:#7a5a10;border-bottom-color:#f2d9a0}
+html[data-theme="light"] #err-banner{background:#fee2e2;color:#7f1d1d;border-bottom-color:#fca5a5}
+html[data-theme="light"] #err-banner button{border-color:#fca5a5;color:#7f1d1d}
+html[data-theme="light"] .card.alert.due{background:linear-gradient(160deg,#fee2e2,#fff1f1);border-color:#fca5a5}
+html[data-theme="light"] .card.alert h2{color:#1e3a8a}
+.top-actions{display:flex;gap:8px;align-items:center}

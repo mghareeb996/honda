@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v24";
+const APP_VER = "v25";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -90,6 +90,21 @@ function minOdo(){
   const c = currentOdo();
   return (c && c > 0) ? Math.round(c) : null;
 }
+/* ---------- الوضع النهاري/الليلي ---------- */
+function themeNow(){ return localStorage.getItem("honda_theme") || "dark"; }
+function applyTheme(){
+  const t = themeNow();
+  document.documentElement.setAttribute("data-theme", t);
+  const m = document.getElementById("theme-color-meta");
+  if (m) m.setAttribute("content", t === "light" ? "#f4f6fb" : "#0b1220");
+}
+function toggleTheme(){
+  localStorage.setItem("honda_theme", themeNow() === "light" ? "dark" : "light");
+  applyTheme();
+  toast(themeNow() === "light" ? "الوضع النهاري" : "الوضع الليلي");
+}
+applyTheme();
+
 /* ---------- إشعارات (Web Push) ---------- */
 function pushSupported(){
   return ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
@@ -989,6 +1004,9 @@ function showUpdateBar(build){
   bar.appendChild(span); bar.appendChild(b);
   bar.style.display = "block";
 }
+const themeBtn = $("#theme-btn");
+if (themeBtn) themeBtn.onclick = toggleTheme;
+
 $("#refresh-btn").onclick = async () => {
   const btn = $("#refresh-btn");
   if (btn && btn.classList.contains("spin")) return;
