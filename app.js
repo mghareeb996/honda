@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v27";
+const APP_VER = "v28";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -842,6 +842,16 @@ function renderStatus(){
     ${costPerKmCard()}
 
     <div class="card">
+      <h2>${ic("money")} نسخة احتياطية</h2>
+      <p class="hint">بتطلع كل السجل (بنزين، زيت وفلتر، صيانة) من آخر قراءة للشيت.</p>
+      <div class="row2">
+        <button class="btn ghost" id="exp-xlsx">Excel</button>
+        <button class="btn ghost" id="exp-pdf">PDF</button>
+      </div>
+      <p class="hint">PDF: هتفتح صفحة الطباعة — اختار "Save to Files" أو شارك كـ PDF.</p>
+    </div>
+
+    <div class="card">
       <h2>${ic("bell")} الإشعارات</h2>
       <p class="hint" id="push-state">${pushSupportText()}</p>
       <button class="btn ghost" id="push-btn">${pushButtonLabel()}</button>
@@ -873,6 +883,10 @@ function renderStatus(){
 
   const sel = $("#remind-days");
   if (sel) sel.onchange = () => { setRemindDays(Number(sel.value)); render(); };
+
+  const xb = $("#exp-xlsx"), pb = $("#exp-pdf");
+  if (xb) xb.onclick = async () => { try { const r = await HONDA_EXPORT.xlsx(S); if (r !== "cancelled") toast("ملف Excel جاهز ✅"); } catch (e) { toast("مش قادر أطلع Excel", true); } };
+  if (pb) pb.onclick = () => { const r = HONDA_EXPORT.pdf(S); if (r === "blocked") toast("المتصفح منع الصفحة — اسمح بالنوافذ", true); };
 
   const pushBtn = $("#push-btn");
   if (pushBtn) pushBtn.onclick = async () => {
