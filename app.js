@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v23";
+const APP_VER = "v24";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -489,7 +489,7 @@ function petrolForm(){
 
     <div class="row2">
       <div class="field">
-        <label>المبلغ (جنيه)</label>
+        <label>المبلغ (جنيه) <span class="calc-badge" id="f-amount-badge"></span></label>
         <input type="number" id="f-amount" inputmode="decimal" placeholder="600">
       </div>
       <div class="field">
@@ -499,12 +499,10 @@ function petrolForm(){
     </div>
 
     <div class="field">
-      <label id="f-litres-label">عندك عدد لترات؟ (سعر اللتر ${fmt(PRICES["92"],2)} ج — 92)</label>
-      <div style="display:flex;gap:8px">
-        <input type="number" id="f-litres" inputmode="decimal" placeholder="20">
-        <button type="button" class="btn ghost" id="fill-amount" style="flex:0 0 auto;padding:12px 14px;width:auto">املأ المبلغ</button>
-      </div>
+      <label>اللترات <span class="calc-badge" id="f-litres-badge"></span> <span class="muted small" id="f-litres-label"></span></label>
+      <input type="number" id="f-litres" inputmode="decimal" placeholder="20">
     </div>
+    <p class="hint" id="f-two-way-hint">اكتب اللي إنت عارفه — المبلغ أو اللترات — والتاني بيتحسب لوحده بسعر النوع المختار.</p>
 
     <div class="field">
       <label>عدد الكيلوات (العداد)</label>
@@ -542,15 +540,19 @@ function petrolForm(){
 
 function wirePetrol(){
   const last = lastPetrol();
-  const els = {amount:$("#f-amount"), fuel:$("#f-fuel"), odo:$("#f-odo"), date:$("#f-date"), full:$("#f-full"), usage:$("#f-usage")};
+  const els = {amount:$("#f-amount"), litres:$("#f-litres"), fuel:$("#f-fuel"), odo:$("#f-odo"), date:$("#f-date"), full:$("#f-full"), usage:$("#f-usage")};
+  let mode = "amount";   /* إيه اللي هو كاتبه: المبلغ ولا اللترات */
   const upd = () => {
     const amount = num(els.amount.value), price = PRICES[els.fuel.value] || 0;
     const odo = num(els.odo.value);
-    const litres = amount && price ? amount / price : null;
+    const litres = (mode === "litres" ? num(els.litres.value) : null) || (amount && price ? amount / price : null);
     const km = (odo && last && last.odo) ? odo - last.odo : null;
     $("#p-price").textContent = price ? `${fmt(price,2)} ج` : "—";
     const ll = $("#f-litres-label");
-    if (ll) ll.textContent = price ? `عندك عدد لترات؟ (سعر اللتر ${fmt(price,2)} ج — ${els.fuel.value})` : "عندك عدد لترات؟";
+    if (ll) ll.textContent = price ? `سعر اللتر ${fmt(price,2)} ج — ${els.fuel.value}` : "";
+    const ab = $("#f-amount-badge"), lb = $("#f-litres-badge");
+    if (ab) ab.textContent = mode === "litres" ? "محسوب" : "إنت كاتبه";
+    if (lb) lb.textContent = mode === "amount" ? "محسوب" : "إنت كاتبه";
     $("#p-litres").textContent = litres ? `${fmt(litres,2)} لتر` : "—";
     $("#p-km").textContent = km !== null ? `${fmt(km)} كم` : "—";
     $("#p-kmpl").textContent = (km !== null && litres) ? `${fmt(km/litres,2)}` : "—";
@@ -561,21 +563,25 @@ function wirePetrol(){
     if (odo && mn && odo < mn) { hint.className = "hint warn"; hint.textContent = `العداد أقل من آخر قراءة مسجلة (${fmt(mn)} كم) — مش هيتحفظ`; }
     else if (last) { hint.className = "hint"; hint.textContent = `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` + (mn ? ` · أقل قراءة مسموحة: ${fmt(mn)} كم` : ""); }
   };
-  Object.values(els).forEach(e => e.addEventListener("input", upd));
-  upd();
-
-  /* لو كتب عدد لترات، بنحسب المبلغ بسعر اللتر — والمبلغ بيفضل بإيده */
-  const fillBtn = $("#fill-amount");
-  if (fillBtn) fillBtn.onclick = () => {
-    const l = num($("#f-litres").value);
+  /* الخانتين شغالين في الاتجاهين: اللي بيكتبه هو الأصل، والتاني بيتحسب بسعر النوع */
+  const sync = (from) => {
     const price = PRICES[els.fuel.value] || 0;
-    if (!l || l <= 0) return toast("اكتب عدد اللترات الأول", true);
-    if (!price) return toast("سعر اللتر مش معروف للنوع ده", true);
-    const amount = Math.round(l * price * 100) / 100;
-    els.amount.value = String(amount);
-    els.amount.dispatchEvent(new Event("input", {bubbles: true}));
-    toast(`المبلغ اتحسب: ${fmt(amount, 2)} ج (${fmt(l, 2)} لتر × ${fmt(price, 2)} ج)`);
+    if (price) {
+      if (from === "amount") {
+        const a = num(els.amount.value);
+        els.litres.value = a > 0 ? String(Math.round(a / price * 100) / 100) : "";
+      } else {
+        const l = num(els.litres.value);
+        els.amount.value = l > 0 ? String(Math.round(l * price * 100) / 100) : "";
+      }
+    }
+    upd();
   };
+  els.amount.addEventListener("input", () => { mode = "amount"; sync("amount"); });
+  els.litres.addEventListener("input", () => { mode = "litres"; sync("litres"); });
+  els.fuel.addEventListener("change", () => sync(mode));
+  els.odo.addEventListener("input", upd);
+  upd();
 
   $("#save-btn").onclick = async () => {
     const amount = num(els.amount.value), odo = num(els.odo.value);

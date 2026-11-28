@@ -118,6 +118,17 @@ function n_(v) {
    القراءة محتاجة مفتاح PUSH_KEY (سيرفر الإشعارات بس اللي معاه)، والكتابة مفتوحة للتطبيق. */
 function props_() { return PropertiesService.getScriptProperties(); }
 function pushKey_() { return props_().getProperty('PUSH_KEY') || ''; }
+/* أول مرة: المفتاح اللي بيتبعت بيتحفظ — وبعد كده لازم يطابقه (زي APP_CODE) */
+function checkPushKey_(given) {
+  const g = String(given || '');
+  let stored = pushKey_();
+  if (!stored) {
+    if (g.length < 16) return false;
+    props_().setProperty('PUSH_KEY', g);
+    return true;
+  }
+  return g === stored;
+}
 function subs_() {
   try { return JSON.parse(props_().getProperty('PUSH_SUBS') || '[]'); } catch (_) { return []; }
 }
@@ -251,7 +262,7 @@ function doGet(e) {
   const cb = p.callback || null;
   try {
     if (p.action === 'push') {
-      if (!pushKey_() || String(p.key) !== pushKey_()) return fail_('unauthorized', cb);
+      if (!checkPushKey_(p.key)) return fail_('unauthorized', cb);
       return json_(pushPayload_(), cb);
     }
     if (!checkCode_(p.code)) return fail_('unauthorized', cb);
@@ -268,7 +279,7 @@ function doPost(e) {
     try { d = JSON.parse(e.postData.contents); } catch (_) { d = e.parameter || {}; }
     /* عمليات سيرفر الإشعارات — بمفتاح PUSH_KEY بس */
     if (d.kind === 'push-gone' || d.kind === 'push-state') {
-      if (!pushKey_() || String(d.pushkey) !== pushKey_()) return json_({ ok: false, error: 'unauthorized' });
+      if (!checkPushKey_(d.pushkey)) return json_({ ok: false, error: 'unauthorized' });
       if (d.kind === 'push-gone') return json_(Object.assign({ ok: true }, dropPushSub_(String(d.endpoint || ''))));
       props_().setProperty('PUSH_STATE', JSON.stringify(d.state || {}));
       return json_({ ok: true });
