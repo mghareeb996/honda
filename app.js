@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v14";
+const APP_VER = "v15";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -222,7 +222,9 @@ async function refreshAfterWrite(){
 /* لو الشيت مش بيبعت رد (فورم مخفي)، بنتأكد بالقراءة إن السطر وصل فعلاً
    true = اتأكدنا إنه موجود · false = الشيت اتقرا ومفيش سطر · null = مش عارفين */
 async function confirmWritten(entry){
-  for (let i = 0; i < 2; i++){
+  for (let i = 0; i < 3; i++){
+    /* الشيت بياخد لحظة لحد ما يكتب السطر — بنستنى قبل أول قراءة وبين المحاولات */
+    await new Promise(r => setTimeout(r, i === 0 ? 2500 : 4000));
     try {
       const d = await withTimeout(HONDA_API.read(), 16000, "timeout");
       const list = entry.kind === "petrol" ? (d.petrol || [])
@@ -240,10 +242,9 @@ async function confirmWritten(entry){
         setConnBanner("live"); setSyncLine(); render();
         return true;
       }
-      return false;
+      if (i === 2) return false;      // اتقرا ٣ مرات والسطر مش موجود
     } catch (e) {
-      if (i === 1) return null;
-      await new Promise(r => setTimeout(r, 2500));
+      if (i === 2) return null;
     }
   }
   return null;

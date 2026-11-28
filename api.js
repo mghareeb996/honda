@@ -99,7 +99,9 @@ const HONDA_API = {
         setTimeout(() => { try { form.remove(); ifr.remove(); } catch (_) {} }, 2000);
         ok ? resolve({ ok: true, via: "iframe" }) : reject(Object.assign(new Error("network"), { code: "network" }));
       };
-      ifr.onload = () => finish(true);
+      /* مش بنعتبر الرد تأكيد — الفريم ممكن يتقفل من غير ما السطر يوصل،
+         فبنسيب ثانية ونص للشيت وبعدها بنأكد بالقراءة */
+      ifr.onload = () => setTimeout(() => finish(true), 1500);
       setTimeout(() => finish(false), 20000);
       try { form.submit(); } catch (e) { finish(false); }
     });
