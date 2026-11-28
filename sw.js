@@ -1,6 +1,6 @@
 /* service worker — بيخلي التطبيق يفتح من غير نت (شل التطبيق بس، البيانات بتيجي من الشيت) */
-const CACHE = "honda-v37";
-const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./api.js", "./export.js", "./service.js", "./ptr.js", "./data.js", "./version.json",
+const CACHE = "honda-v38";
+const ASSETS = ["./", "./index.html", "./style.css", "./fonts/montserrat-800.woff", "./bg-wind.svg", "./bg-wind-light.svg", "./app.js", "./api.js", "./export.js", "./service.js", "./ptr.js", "./data.js", "./version.json",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 
 self.addEventListener("install", e => {

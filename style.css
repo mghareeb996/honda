@@ -221,3 +221,62 @@ html[data-theme="light"] .mbar{background:#e6ecf6}
   transform:translateY(-60px);opacity:0;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
 #ptr .ptr-ic{display:inline-block;transition:transform .15s}
 #ptr.ready{border-color:var(--accent)}
+
+/* ================= v38: الهوية الجديدة — زمردي ٦٠ / كريمي ٣٠ / أصفر ١٠ ================= */
+@font-face{font-family:"Montserrat";font-weight:800;font-style:normal;font-display:swap;src:url(fonts/montserrat-800.woff) format("woff")}
+:root{
+  --emerald:#0f5b4a; --emerald-d:#0b4a3c; --cream:#f3ead8; --canary:#ffd60a; --ink:#0f3d32;
+  --bg:var(--emerald); --card:var(--cream); --card2:#e9dec6; --line:#d9ccb0;
+  --text:var(--ink); --muted:#5d6b60; --accent:var(--emerald); --accent2:var(--emerald-d);
+  --good:#0f7a4f; --warn:#9a6a00; --bad:#b3261e; --num:"Montserrat","SF Arabic",system-ui,sans-serif;
+  --page-text:var(--cream); --page-muted:#bcd3c6; --wind:url(bg-wind.svg);
+}
+html[data-theme="light"]{
+  --bg:#f7f1e3; --card:#fffaf0; --card2:#f3ead8; --line:#e4d8bd; --text:var(--ink); --muted:#667565;
+  --page-text:var(--ink); --page-muted:#667565; --wind:url(bg-wind-light.svg);
+}
+html{background:var(--bg)}
+body,html[data-theme="light"] body{background:var(--bg);color:var(--page-text);position:relative}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:var(--wind) center calc(100% - 80px)/100% auto no-repeat}
+h1,.top .sub,.section-title{color:var(--page-text)}
+.top .sub,.section-title{color:var(--page-muted)}
+h1{font-family:var(--num);letter-spacing:.14em;text-transform:uppercase;font-size:17px}
+.logo{background:var(--cream);border-color:var(--cream)}.logo svg{color:var(--emerald)}
+h1 .heart{color:var(--canary)}
+html[data-theme="light"] .logo{background:var(--emerald);border-color:var(--emerald)}
+html[data-theme="light"] .logo svg{color:var(--cream)}
+.icon-btn{background:var(--card);border-color:var(--line);color:var(--ink)}
+.card h2,html[data-theme="light"] .card h2{color:var(--ink)}
+.card h2 svg,html[data-theme="light"] .card h2 svg{color:var(--emerald)}
+.seg{background:var(--card);border-color:var(--line)}
+.seg button{color:var(--muted)}
+.seg button.on{background:var(--emerald);color:var(--cream)}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--emerald);box-shadow:0 0 0 3px rgba(15,91,74,.18)}
+.btn{background:var(--canary);color:var(--ink);box-shadow:0 6px 18px rgba(0,0,0,.22);font-weight:800}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);box-shadow:none}
+.kpi .k-val,.entry-amt,.pitem b,.mval,.big{font-family:var(--num)}
+.kpi.accent,.card.alert,html[data-theme="light"] .kpi.accent,html[data-theme="light"] .card.alert{background:var(--card);border-color:var(--emerald)}
+.card.alert.due,html[data-theme="light"] .card.alert.due{background:#fbe3dd;border-color:#b3261e}
+.bar,.mbar,html[data-theme="light"] .bar,html[data-theme="light"] .mbar{background:#e4d8bd;border-color:#d9ccb0}
+.bar>i,.mbar>i{background:var(--emerald)}
+.bar.warn>i{background:linear-gradient(90deg,var(--canary),#e0a800)}
+.entry-date,html[data-theme="light"] .entry-date{color:var(--emerald)}
+.chip{color:#445a4f;background:#eadfc7;border-color:#d9ccb0}
+.chip.good,html[data-theme="light"] .chip.good{color:#0b5b3a;background:#dbefe2;border-color:#b6dcc3}
+.chip.demo,html[data-theme="light"] .chip.demo{color:#7a5a00;background:#fff3c4;border-color:#ecd98a}
+.preview{background:var(--card2);border-color:#cdbd98}
+.tabs{background:rgba(11,74,60,.96);border-top:1px solid #1d6a58}
+html[data-theme="light"] .tabs{background:rgba(255,250,240,.96);border-top-color:#e4d8bd}
+.tab{color:#bcd3c6}.tab.active{color:var(--ink);background:var(--canary)}
+html[data-theme="light"] .tab{color:#667565}html[data-theme="light"] .tab.active{color:var(--ink);background:var(--canary)}
+.toast,html[data-theme="light"] .toast{background:var(--cream);color:var(--ink);border-color:var(--canary)}
+.toast.bad,html[data-theme="light"] .toast.bad{background:#fbe3dd;color:#7a1710;border-color:#b3261e}
+.demo-banner,html[data-theme="light"] .demo-banner{background:rgba(255,214,10,.16);border:1px solid rgba(255,214,10,.55);color:var(--page-text)}
+html[data-theme="light"] .demo-banner{color:#5a4600;background:#fff6cf}
+.demo-banner.live{background:rgba(243,234,216,.14);border-color:rgba(243,234,216,.4);color:var(--cream)}
+.mgroup,.entry,.kpi,.card{background:var(--card);border-color:var(--line)}
+.mhead{color:var(--ink)}
+#ptr{background:var(--cream);color:var(--ink)}
+.build-chip{border-color:currentColor;opacity:.7}
+.calc-badge{color:#0b5b3a;background:#dbefe2}

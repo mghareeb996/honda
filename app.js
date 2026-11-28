@@ -58,7 +58,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v37";
+const APP_VER = "v38";
 /* بيانات تجريبية: لحد ما الشيت الحقيقي يتوصل. بتتحط "تجريبي" على كل تنبيه. غيّرها false وقت التوصيل الحقيقي. */
 const TEST_DATA = true;
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
@@ -173,7 +173,7 @@ function applyTheme(){
   const t = themeNow();
   document.documentElement.setAttribute("data-theme", t);
   const m = document.getElementById("theme-color-meta");
-  if (m) m.setAttribute("content", t === "light" ? "#f4f6fb" : "#0b1220");
+  if (m) m.setAttribute("content", t === "light" ? "#f7f1e3" : "#0f5b4a");
 }
 function toggleTheme(){
   localStorage.setItem("honda_theme", themeNow() === "light" ? "dark" : "light");
