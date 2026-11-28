@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v25";
+const APP_VER = "v26";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -668,12 +668,22 @@ function wireOil(){
   };
 }
 
+const QUICK_MAINT = [
+  { label: "تيل فرامل", item: "تغيير تيل فرامل", cat: "فرامل" },
+  { label: "بطارية", item: "بطارية جديدة", cat: "كهربا و إضاءة" },
+  { label: "ضبط زوايا", item: "ضبط زوايا", cat: "عفشة و جنوط" },
+  { label: "مياه ردياتير", item: "مياه ردياتير", cat: "ردياتير و تبريد" },
+  { label: "زيت باور", item: "زيت باور", cat: "دركسيون" },
+  { label: "رخصة", item: "تجديد رخصة", cat: "رخص و أوراق" }
+];
+
 function maintForm(){
   return `
   <div class="card">
-    <h2>${ic("wrench")} صيانة <span class="muted small">— بتتكتب في تاب Maintenance</span></h2>
+    <h2>${ic("wrench")} صيانة أو قطعة غيار <span class="muted small">— بتتكتب في تاب Maintenance</span></h2>
+    <div class="quick-row">${QUICK_MAINT.map((q, i) => `<button type="button" class="chip-btn" data-q="${i}">${q.label}</button>`).join("")}</div>
     <div class="field"><label>التاريخ</label><input type="date" id="f-date" dir="ltr" style="text-align:start" value="${todayISO()}"></div>
-    <div class="field"><label>الصيانة</label><input type="text" id="f-item" placeholder="تغيير زيت فرامل"></div>
+    <div class="field"><label>الصيانة / القطعة</label><input type="text" id="f-item" placeholder="تغيير زيت فرامل"></div>
     <div class="row2">
       <div class="field"><label>الفئة</label><select id="f-cat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div>
       <div class="field"><label>المبلغ (جنيه)</label><input type="number" id="f-amount" inputmode="decimal" placeholder="350"></div>
@@ -685,6 +695,15 @@ function maintForm(){
 }
 
 function wireMaint(){
+  document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
+    const q = QUICK_MAINT[Number(b.dataset.q)];
+    if (!q) return;
+    $("#f-item").value = q.item;
+    $("#f-cat").value = q.cat;
+    $("#f-item").focus();
+    toast("جاهزة — زوّد المبلغ بس");
+  });
+
   $("#save-btn").onclick = async () => {
     const item = $("#f-item").value.trim(), amount = num($("#f-amount").value);
     if (!item) return toast("اكتب الصيانة", true);
