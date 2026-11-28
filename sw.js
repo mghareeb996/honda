@@ -1,5 +1,5 @@
 /* service worker — بيخلي التطبيق يفتح من غير نت (شل التطبيق بس، البيانات بتيجي من الشيت) */
-const CACHE = "honda-v33";
+const CACHE = "honda-v34";
 const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./api.js", "./export.js", "./service.js", "./ptr.js", "./data.js", "./version.json",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 

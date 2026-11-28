@@ -97,11 +97,12 @@
     cx.fillStyle = "#111"; cx.font = "bold 44px " + FONT; cx.fillText("الهوندا — نسخة احتياطية", W - M, y + 20);
     cx.font = "24px " + FONT; cx.fillStyle = "#555"; cx.fillText(new Date().toLocaleDateString("ar-EG"), W - M, y + 68); y += 120;
     t.forEach(s => {
-      const cols = s.head.length, cw = (W - 2 * M) / cols;
+      const cols = s.head.length, unit = (W - 2 * M) / (cols + 0.9), cw = unit;
+      const colX = i => W - M - (i === 0 ? 0 : (i + 0.9) * unit - unit) ; const colW = i => i === 0 ? unit * 1.9 : unit;
       const drawHead = () => {
         cx.fillStyle = "#e8edf5"; cx.fillRect(M, y, W - 2 * M, RH);
         cx.fillStyle = "#111"; cx.font = "bold 22px " + FONT;
-        s.head.forEach((h, i) => cx.fillText(h, W - M - i * cw - 10, y + RH / 2));
+        s.head.forEach((h, i) => cx.fillText(h, W - M - (i === 0 ? 0 : i + 0.9) * unit - 10 + (i === 0 ? 0 : 0), y + RH / 2));
         cx.strokeStyle = "#bbb"; cx.strokeRect(M, y, W - 2 * M, RH); y += RH;
       };
       if (y + 3 * RH + 60 > H - M) newPage();
@@ -112,9 +113,9 @@
         cx.fillStyle = "#111"; cx.font = "21px " + FONT;
         r.forEach((v, i) => {
           let tx = val(v);
-          const max = cw - 16;
+          const max = colW(i) - 16;
           while (tx.length > 1 && cx.measureText(tx).width > max) tx = tx.slice(0, -1);
-          cx.fillText(tx, W - M - i * cw - 10, y + RH / 2);
+          cx.fillText(tx, W - M - (i === 0 ? 0 : i + 0.9) * unit - 10, y + RH / 2);
         });
         cx.strokeStyle = "#ddd"; cx.beginPath(); cx.moveTo(M, y + RH); cx.lineTo(W - M, y + RH); cx.stroke();
         y += RH;
