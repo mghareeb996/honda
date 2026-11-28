@@ -280,3 +280,6 @@ html[data-theme="light"] .demo-banner{color:#5a4600;background:#fff6cf}
 #ptr{background:var(--cream);color:var(--ink)}
 .build-chip{border-color:currentColor;opacity:.7}
 .calc-badge{color:#0b5b3a;background:#dbefe2}
+.card,.kpi,.entry,.mgroup,.preview,.svc-it{color:var(--ink)}
+.card.alert h2,.card.alert.due h2,html[data-theme="light"] .card.alert h2{color:var(--ink)}
+.kpi .k-val span,.kpi .k-label{color:var(--muted)}
