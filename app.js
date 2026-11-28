@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v15";
+const APP_VER = "v16";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -264,7 +264,8 @@ async function submit(entry){
       return "queued";
     }
     if (r && r.via === "fetch") { await refreshAfterWrite(); return "sent"; }
-    const ok = await confirmWritten(entry);
+    /* سقف زمني للتأكيد — الزر ميفضلش معلّق أبدًا */
+    const ok = await withTimeout(confirmWritten(entry), 22000, "timeout").catch(() => null);
     if (ok === true) { await refreshAfterWrite(); return "sent"; }
     if (ok === false) {
       queueEntry(entry, "unconfirmed");
@@ -282,7 +283,7 @@ async function submit(entry){
 /* زر الحفظ: بيتقفل وبيبان عليه إنه بيبعت، وبيترجع حالته في الآخر */
 async function saveFlow(btn, entries){
   const orig = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "بيبعت للشيت…"; }
+  if (btn) { btn.disabled = true; btn.textContent = "بيبعت… بستنى تأكيد الشيت"; }
   showErr("");
   try {
     const out = [];
