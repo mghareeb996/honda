@@ -58,7 +58,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v39";
+const APP_VER = "v40";
 /* بيانات تجريبية: لحد ما الشيت الحقيقي يتوصل. بتتحط "تجريبي" على كل تنبيه. غيّرها false وقت التوصيل الحقيقي. */
 const TEST_DATA = true;
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
