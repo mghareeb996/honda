@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v17";
+const APP_VER = "v18";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -111,8 +111,16 @@ function readErrorText(e){
   if (code === "unauthorized") return "الكود مش مظبوط — جرّب تاني.";
   if (code === "timeout") return "الشيت ماردّش — اتأكد من النت وجرّب تاني.";
   if (code === "network") return "مفيش اتصال بالشيت — اتأكد من النت وجرّب تاني.";
+  if (code === "aborted") return "الطلب اتقطع قبل ما يوصل (الآيفون قطع الاتصال) — جرّب تاني.";
   if (code === "no api") return "رابط الشيت مش متظبط في التطبيق.";
   return "الشيت رد بخطأ: " + ((e && e.message) || code || "غير معروف");
+}
+/* بيكتب سبب الفشل مع كل طريقة اتصال جربها: jsonp / fetch */
+function errDetail(e){
+  const code = (e && e.code) || "";
+  const parts = (e && e.parts) ? e.parts.filter(Boolean) : [];
+  const all = parts.length ? parts : (code ? [code] : []);
+  return all.length ? " · " + all.join(" + ") : "";
 }
 async function loadLive(quiet=false){
   if (!HONDA_API.ready) return false;
@@ -762,7 +770,7 @@ $("#refresh-btn").onclick = async () => {
         const code = (lastReadError && lastReadError.code) || "";
         const msg = readErrorText(lastReadError);
         toast(msg, true);
-        showErr(msg + (code ? " · " + code : "") + (lastGoodAt ? " · باعرض آخر نسخة محفوظة (" + hhmm(lastGoodAt) + ")" : ""));
+        showErr(msg + errDetail(lastReadError) + (lastGoodAt ? " · باعرض آخر نسخة محفوظة (" + hhmm(lastGoodAt) + ")" : ""));
       } else {
         showErr("");
       }
@@ -806,9 +814,9 @@ function showErr(msg){
 /* بيجرب التلات طرق وبيوري نتيجة كل واحدة */
 async function diagnose(){
   const out = [];
-  try { await withTimeout(HONDA_API._jsonpRead(), 8000); out.push("jsonp ok"); }
+  try { await withTimeout(HONDA_API._jsonpRead(), 12000); out.push("jsonp ok"); }
   catch (e) { out.push("jsonp " + ((e && e.code) || "fail")); }
-  try { const r = await withTimeout(fetch(HONDA_API._readUrl("read"), { cache: "no-store" }), 9000); const j = await r.json(); out.push("fetch " + (j && j.ok ? "ok" : (j && j.error) || "bad")); }
+  try { const r = await withTimeout(fetch(HONDA_API._readUrl("read"), { cache: "no-store" }), 12000); const j = await r.json(); out.push("fetch " + (j && j.ok ? "ok" : (j && j.error) || "bad")); }
   catch (e) { out.push("fetch " + ((e && e.code) || (e && e.name) || "fail")); }
   try { await withTimeout(HONDA_API._iframePost({ kind: "ping" }), 9000); out.push("post ok"); }
   catch (e) { out.push("post " + ((e && e.code) || "fail")); }
