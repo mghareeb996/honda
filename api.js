@@ -2,7 +2,7 @@
    القراءة بـ JSONP (مش بيتأثر بـ CORS)، والكتابة POST نص عادي (مش JSON عشان مفيش preflight)
    الكود اللي بيحمي الشيت بيتخزن على الموبايل بس (localStorage) — مش في الكود ولا في الريبو. */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbx29feLkZP4UXAJFP5Se5XFXOIGy0-gJHptyZbeV-s16-4ttFJmzIMfKcczB32oRKKS/exec";
+const API_URL = "";   // demo: مفيش باك اند ولا شيت متوصل. بيانات التطبيق كلها وهمية (data.js)
 const CODE_KEY = "honda_code_v1";
 /* خطأ شبكة موحّد: الكود نص، عشان ميتلخبطش مع كود DOMException الرقمي */
 const tag = (code, msg) => Object.assign(new Error(msg || code), { code });

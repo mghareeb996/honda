@@ -5,7 +5,7 @@
    بيقرأ من الشيت ويضيف سطور بس. مش بيمسح ومش بيعدل سطر قديم ومش بيلمس صيغة ولا لون.
 */
 
-const TEST_COPY_ID = '1XB4N8MdCc3_RAybFo6X3fafQ6Ju-UXjHbcwNLay0sKg';
+const TEST_COPY_ID = 'YOUR_SHEET_ID';
 const SHEET_ID = TEST_COPY_ID; // TEST COPY — الشيت الحقيقي ممنوع يتحط هنا قبل ما REQUIRE_CODE ترجع true
 const TABS = {
   petrol: { name: 'Petrol', date: 'A', amount: 'B', litres: 'C', fuel: 'D', odo: 'E', km: 'F', kmpl: 'G', l100: 'H', full: 'I', usage: 'J', firstEmpty: 'A' },
