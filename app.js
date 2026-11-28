@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v20";
+const APP_VER = "v21";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -80,6 +80,12 @@ function currentOdo(){
 function minOdo(){
   const c = currentOdo();
   return (c && c > 0) ? Math.round(c) : null;
+}
+function minOdoExcludingLast(){
+  const rows = S.petrol.slice(0, -1).map(p => Number(p.odo)).filter(n => n > 0);
+  const oils = (S.oil || []).map(o => Number(o.odo)).filter(n => n > 0);
+  const all = rows.concat(oils);
+  return all.length ? Math.round(Math.max(...all)) : null;
 }
 function odoLowMessage(){
   const m = minOdo();
@@ -693,6 +699,20 @@ function renderStatus(){
       </div>
     </div>
 
+    ${last ? `<div class="card">
+      <h2>${ic("fuel")} تعديل آخر تفويلة</h2>
+      <div class="row2">
+        <div class="field"><label>المبلغ (جنيه)</label><input type="number" id="e-amount" inputmode="decimal" value="${last.amount ?? ""}"></div>
+        <div class="field"><label>العداد</label><input type="number" id="e-odo" inputmode="numeric" value="${last.odo ?? ""}"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>نوع البنزين</label><select id="e-fuel">${["80","92","95"].map(f => `<option value="${f}" ${String(last.fuel) === f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+        <div class="field"><label>الاستخدام</label><select id="e-usage">${USAGE.map(u => `<option ${last.usage === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+      </div>
+      <button class="btn" id="e-save">احفظ التعديل</button>
+      <p class="hint">بيتعدل سطر ${shortDate(last.date)} بس، والخلايا اللي إنت كتبتها فقط — الصيغ والألوان مش بتتلمس.</p>
+    </div>` : ""}
+
     <div class="card">
       <h2>${ic("calendar")} تذكير التفويلة</h2>
       <p class="hint">نبّهني لو عدّى على آخر تفويلة</p>
@@ -705,6 +725,29 @@ function renderStatus(){
 
   const sel = $("#remind-days");
   if (sel) sel.onchange = () => { setRemindDays(Number(sel.value)); render(); };
+
+  const eSave = $("#e-save");
+  if (eSave) eSave.onclick = async () => {
+    const amount = num($("#e-amount").value), odo = num($("#e-odo").value);
+    if (!amount || amount <= 0) return toast("اكتب المبلغ", true);
+    if (!odo || odo <= 0) return toast("اكتب قراءة العداد", true);
+    const mn = minOdoExcludingLast();
+    if (mn && odo < mn) { const m = "العداد أقل من القراءة اللي قبلها (" + fmt(mn) + " كم)"; showErr(m); toast(m, true); return; }
+    const orig = eSave.textContent;
+    eSave.disabled = true; eSave.textContent = "بيحفظ…";
+    showErr("");
+    try {
+      const r = await withTimeout(HONDA_API.append({ kind: "petrol-edit", amount, odo,
+        fuel: $("#e-fuel").value, usage: $("#e-usage").value, full: last.full || "نعم" }), 30000, "timeout");
+      toast("اتعدلت في الشيت ✅");
+      await loadLive(true);
+    } catch (e) {
+      if (e && e.code === "odo_low") { const m = odoLowMessage(); showErr(m + " · الشيت رفض التعديل"); toast(m, true); }
+      else { showErr("مش قادر أعدّل دلوقتي — جرّب تاني" + (e && e.code ? " · " + e.code : ""), true); toast("مش قادر أعدّل", true); }
+    } finally {
+      eSave.disabled = false; eSave.textContent = orig || "احفظ التعديل";
+    }
+  };
 }
 
 /* ---------- تذكيرات + رسم بياني ---------- */

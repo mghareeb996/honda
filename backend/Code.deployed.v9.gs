@@ -181,6 +181,40 @@ function minOdo_() {
   return max;
 }
 
+/* ---------- تعديل آخر تفويلة (خلايا الإدخال بس — مفيش أي صيغة أو لون بيتلمس) ---------- */
+function lastPetrolRow_(sh) {
+  const last = sh.getLastRow();
+  const vals = sh.getRange(2, 1, Math.max(last - 1, 1), 1).getValues();
+  let row = 0;
+  for (let i = 0; i < vals.length; i++) if (vals[i][0]) row = i + 2;
+  return row;
+}
+function minOdoExcept_(skipRow) {
+  const p = sheet_('petrol'), o = sheet_('oil');
+  const pv = p.getRange(2, 5, Math.max(p.getLastRow() - 1, 1), 1).getValues();
+  const ov = o.getRange(2, 4, Math.max(o.getLastRow() - 1, 1), 1).getValues();
+  let max = 0;
+  pv.forEach(function (r, i) { const v = n_(r[0]); if (v && (i + 2) !== skipRow && v > max) max = v; });
+  ov.forEach(function (r) { const v = n_(r[0]); if (v && v > max) max = v; });
+  return max;
+}
+function updatePetrol_(d) {
+  const sh = sheet_('petrol');
+  const row = lastPetrolRow_(sh);
+  if (!row) return { ok: false, error: 'no_row' };
+  if (d.row && Number(d.row) !== row) return { ok: false, error: 'not_last_row' };   // آخر سطر بس
+  const odo = n_(d.odo);
+  const min = minOdoExcept_(row);
+  if (odo && min && odo < min) return { ok: false, error: 'odo_low', min: min };
+  if (d.amount !== undefined && d.amount !== null && d.amount !== '') sh.getRange(row, 2).setValue(Number(d.amount));
+  if (d.fuel) sh.getRange(row, 4).setValue(String(d.fuel));
+  if (odo) sh.getRange(row, 5).setValue(Number(odo));
+  if (d.full) sh.getRange(row, 9).setValue(d.full === 'لا' ? 'لا' : 'نعم');
+  if (d.usage) sh.getRange(row, 10).setValue(String(d.usage));
+  SpreadsheetApp.flush();
+  return { row: row, values: sh.getRange(row, 1, 1, 10).getDisplayValues()[0] };
+}
+
 /* ---------- endpoints ---------- */
 function doGet(e) {
   const p = e.parameter || {};
@@ -201,6 +235,7 @@ function doPost(e) {
     if (!checkCode_(d.code)) return json_({ ok: false, error: 'unauthorized' });
     /* العداد مينفعش يقل عن أعلى قراءة مسجلة — حتى لو حد بعت على طول للرابط */
     const odoIn = n_(d.odo);
+    if (d.kind === 'petrol-edit') return json_(Object.assign({ ok: true }, updatePetrol_(d)));
     if ((d.kind === 'petrol' || d.kind === 'oil') && !odoIn) return json_({ ok: false, error: 'odo_required' });
     if (odoIn) {
       const min = minOdo_();
