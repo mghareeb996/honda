@@ -110,10 +110,11 @@
       drawHead();
       s.rows.forEach(r => {
         if (y + RH > H - M) { newPage(); drawHead(); }
-        cx.fillStyle = "#111"; cx.font = "21px " + FONT;
+        cx.fillStyle = "#111";
         r.forEach((v, i) => {
-          let tx = val(v);
+          let tx = val(v); cx.font = "21px " + FONT;
           const max = colW(i) - 16;
+          let fs = 21; while (fs > 14 && cx.measureText(tx).width > max) { fs--; cx.font = fs + "px " + FONT; }
           while (tx.length > 1 && cx.measureText(tx).width > max) tx = tx.slice(0, -1);
           cx.fillText(tx, W - M - (i === 0 ? 0 : i + 0.9) * unit - 10, y + RH / 2);
         });
