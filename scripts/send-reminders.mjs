@@ -34,8 +34,39 @@ function cairoToday() {
 }
 function daysSince(d) { return d ? Math.round((cairoToday() - d) / 86400000) : null; }
 
-function buildAlerts(data, state) {
+/* أسعار وزارة البترول: الصفحة HTML عادي (مش JS)، فبنقرا الجدول بالـ regex. أي حاجة مش مفهومة = نتجاهل ونسيب الأسعار زي ما هي. */
+const BASE_PRICES = { "80": 20.75, "92": 22.25, "95": 24 };
+async function fetchMinistryPrices() {
+  try {
+    const r = await fetch("https://www.petroleum.gov.eg/en/Pages/HomePage.aspx", { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(25000) });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const out = {};
+    for (const m of html.matchAll(/Gasoline\s*(80|92|95)\s*<\/td>\s*<td>\s*([\d.]+)\s*<\/td>\s*<td>\s*([^<]*)</gi)) {
+      let v = Number(m[2]);
+      if (/piaster/i.test(m[3]) && v >= 100) v = v / 100;   // لو الوحدة قروش فعلًا
+      if (v > 5 && v < 150) out[m[1]] = Math.round(v * 100) / 100;
+    }
+    return ["80", "92", "95"].every((k) => out[k]) ? out : null;
+  } catch (e) { console.log("ministry fetch failed", e.message); return null; }
+}
+
+function buildAlerts(data, state, ministry) {
   const out = [];
+  if (ministry) {
+    const base = state._prices || BASE_PRICES;
+    const diff = ["80", "92", "95"].filter((k) => Math.abs((base[k] || 0) - ministry[k]) > 0.001);
+    if (diff.length) {
+      out.push({
+        key: "price-" + ["80", "92", "95"].map((k) => ministry[k]).join("-"),
+        title: "سعر البنزين اتغيّر",
+        body: diff.map((k) => "بنزين " + k + ": " + base[k] + " ← " + ministry[k]).join(" · ") + ". افتح التطبيق وأكّد.",
+        tag: "price",
+        url: "./?np=" + ["80", "92", "95"].map((k) => k + ":" + ministry[k]).join(",") + "#status",
+        _prices: ministry
+      });
+    }
+  }
   const s = data.summary || {};
   const petrol = (data.petrol || []).filter((p) => p.date);
   const last = petrol[petrol.length - 1] || null;
@@ -87,7 +118,9 @@ if (!payload.ok) { console.error("bridge error", payload.error); process.exit(1)
 
 const subs = payload.subs || [];
 const state = payload.state || {};
-const alerts = buildAlerts(payload.data || {}, state);
+const ministry = await fetchMinistryPrices();
+console.log("ministry", ministry ? JSON.stringify(ministry) : "unavailable");
+const alerts = buildAlerts(payload.data || {}, state, ministry);
 console.log("subs", subs.length, "alerts", alerts.map((a) => a.key).join(",") || "none");
 if (!subs.length || !alerts.length) process.exit(0);
 
@@ -96,9 +129,11 @@ let sent = 0;
 for (const sub of subs) {
   for (const a of alerts) {
     try {
-      await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify(a), { TTL: 3600 });
+      const { _prices, ...wire } = a;
+      await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify(wire), { TTL: 3600 });
       sent++;
       state[a.key] = new Date().toISOString();
+      if (_prices) state._prices = _prices;
     } catch (e) {
       const code = e && e.statusCode;
       console.log("push fail", code, (e && e.body || "").slice(0, 120));

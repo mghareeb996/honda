@@ -1,5 +1,5 @@
 /* service worker — بيخلي التطبيق يفتح من غير نت (شل التطبيق بس، البيانات بتيجي من الشيت) */
-const CACHE = "honda-v29";
+const CACHE = "honda-v30";
 const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./api.js", "./export.js", "./service.js", "./data.js", "./version.json",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 
@@ -56,7 +56,9 @@ self.addEventListener("notificationclick", e => {
   e.notification.close();
   const target = (e.notification.data && e.notification.data.url) || "./";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
-    for (const c of list) { if ("focus" in c) return c.focus(); }
+    for (const c of list) {
+      if ("focus" in c) return c.focus().then(w => (w && target !== "./" && w.navigate) ? w.navigate(target).catch(() => w) : w);
+    }
     return self.clients.openWindow(target);
   }));
 });

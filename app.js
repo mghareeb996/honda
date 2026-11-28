@@ -11,6 +11,39 @@ const S = (CONFIG.mode === "live")
   ? { summary: {}, petrol: [], oil: [], maintenance: [], prices: (window.SNAPSHOT || {}).prices || {"80":20.75,"92":22.25,"95":24} }
   : window.SNAPSHOT;
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
+/* أسعار البنزين: اللي أكدتها إنت على الموبايل بتغلب على الافتراضي */
+(function(){ try { const o = JSON.parse(localStorage.getItem("honda_prices_v1") || "null"); if (o) ["80","92","95"].forEach(k => { if (Number(o[k]) > 0) PRICES[k] = Number(o[k]); }); } catch (e) {} })();
+function pendingPrices(){
+  try {
+    const m = (new URLSearchParams(location.search).get("np") || "").split(",").map(x => x.split(":"));
+    const o = {}; m.forEach(([k, v]) => { if (["80","92","95"].includes(k) && Number(v) > 0 && Number(v) < 200) o[k] = Number(v); });
+    return Object.keys(o).length ? o : null;
+  } catch (e) { return null; }
+}
+function pricesAlert(){
+  const np = pendingPrices();
+  const changed = np && Object.keys(np).some(k => Math.abs((PRICES[k] || 0) - np[k]) > 0.001);
+  return changed ? `<div class="card alert"><h2>${ic("fuel")} سعر البنزين اتغيّر</h2>
+      <p class="hint">${Object.keys(np).map(k => `بنزين ${k}: ${fmt(PRICES[k], 2)} ← <b>${fmt(np[k], 2)}</b> ج`).join(" · ")}<br>من صفحة وزارة البترول. اتأكد وبعدين اضغط تطبيق.</p>
+      <div class="row2"><button class="btn" id="np-apply">تطبيق الأسعار</button><button class="btn ghost" id="np-skip">تجاهل</button></div></div>` : "";
+}
+function pricesCard(){
+  return `<div class="card"><h2>${ic("fuel")} أسعار البنزين اللي التطبيق بيحسب بيها</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">${["80","92","95"].map(k => `<div class="field"><label>بنزين ${k}</label><input type="number" inputmode="decimal" step="0.25" data-price="${k}" value="${PRICES[k] ?? ""}"></div>`).join("")}</div>
+      <p class="hint">بتتبعت لك إشعار لما السعر يتغيّر على موقع الوزارة، وإنت اللي بتأكد. الأسعار دي بتحسب اللترات بس، مش بتتكتب في الشيت.</p></div>`;
+}
+function wirePrices(){
+  const save = o => { try { localStorage.setItem("honda_prices_v1", JSON.stringify(o)); } catch (e) {} };
+  const cur = () => ({ "80": PRICES["80"], "92": PRICES["92"], "95": PRICES["95"] });
+  const ap = $("#np-apply"), sk = $("#np-skip");
+  const clean = () => { history.replaceState(null, "", location.pathname); render(); };
+  if (ap) ap.onclick = () => { const np = pendingPrices(); const o = Object.assign(cur(), np); Object.assign(PRICES, o); save(o); toast("الأسعار اتحدّثت ✅"); clean(); };
+  if (sk) sk.onclick = clean;
+  document.querySelectorAll("[data-price]").forEach(el => el.onchange = () => {
+    const v = Number(el.value); if (!(v > 0)) return;
+    PRICES[el.dataset.price] = v; save(cur()); toast("اتحفظ");
+  });
+}
 const FUELS = ["92", "95", "80"];
 const VAPID_PUBLIC = "BIk7hE6Jz6ToyN6kOA1wI3D22vAd0ybnWAuwbz5cUwKJcMyZkduXdPMYDvpCkW7l9ZrLPPfBXztDQ3o8Tsd8giQ";
 function fuelOptions(selected){
@@ -25,7 +58,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v29";
+const APP_VER = "v30";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -792,6 +825,7 @@ function renderStatus(){
         : `فاضل ${fmt(kmLeft)} كم على تغيير الزيت (الجاي عند ${fmt(nextOil)} كم).`}</p>
     </div>` : ""}
 
+    ${pricesAlert()}
     ${window.HONDA_SVC ? HONDA_SVC.alerts(S, odo) : ""}
 
     ${since !== null && since >= remindDays() ? `<div class="card alert">
@@ -826,6 +860,8 @@ function renderStatus(){
     </div>
 
     ${window.HONDA_SVC ? HONDA_SVC.card(S, odo) : ""}
+
+    ${pricesCard()}
 
     ${chart ? `<div class="card">
       <h2>${ic("fuel")} كم/لتر — آخر ${chart.count} تفويلة</h2>
@@ -885,6 +921,7 @@ function renderStatus(){
 
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
 
+  wirePrices();
   if (window.HONDA_SVC) HONDA_SVC.wire(S, odo, () => render());
 
   const sel = $("#remind-days");
