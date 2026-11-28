@@ -10,6 +10,8 @@ const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY;
 const SUBJECT = process.env.VAPID_SUBJECT || "mailto:noreply@honda-app.local";
 const REMIND_DAYS = Number(process.env.REMIND_DAYS || 7);
 const OIL_KM = Number(process.env.OIL_KM || 1000);
+/* بيانات الشيت لسه تجريبية: كل تنبيه بيتعلّم "تجريبي". حط TEST_DATA=0 في الـ workflow لما الشيت الحقيقي يتوصل. */
+const TEST_DATA = process.env.TEST_DATA !== "0";
 const COOLDOWN_H = Number(process.env.COOLDOWN_H || 72);
 
 for (const [k, v] of Object.entries({ BRIDGE, KEY, VAPID_PUBLIC, VAPID_PRIVATE })) {
@@ -130,6 +132,7 @@ for (const sub of subs) {
   for (const a of alerts) {
     try {
       const { _prices, ...wire } = a;
+      if (TEST_DATA) wire.title = "تجريبي · " + wire.title;
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify(wire), { TTL: 3600 });
       sent++;
       state[a.key] = new Date().toISOString();

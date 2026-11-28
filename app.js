@@ -58,7 +58,9 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v35";
+const APP_VER = "v36";
+/* بيانات تجريبية: لحد ما الشيت الحقيقي يتوصل. بتتحط "تجريبي" على كل تنبيه. غيّرها false وقت التوصيل الحقيقي. */
+const TEST_DATA = true;
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -921,6 +923,7 @@ function renderStatus(){
 
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
 
+  if (TEST_DATA) document.querySelectorAll(".card.alert h2").forEach(h => { if (!h.dataset.t) { h.dataset.t = "1"; h.insertAdjacentText("afterbegin", "تجريبي · "); } });
   wirePrices();
   if (window.HONDA_SVC) HONDA_SVC.wire(S, odo, () => render());
 
