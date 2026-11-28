@@ -58,7 +58,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v32";
+const APP_VER = "v33";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;

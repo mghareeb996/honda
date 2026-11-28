@@ -92,7 +92,7 @@
       cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, W, H);
       cx.direction = "rtl"; cx.textAlign = "right"; cx.textBaseline = "middle"; y = M; pages.push(cv);
     };
-    const val = v => v === null || v === undefined ? "" : (typeof v === "number" ? String(Math.round(v * 100) / 100) : String(v).replace(/\\s*-\\s*[^\\d\\s-]+$/, ""));
+    const val = v => v === null || v === undefined ? "" : (typeof v === "number" ? String(Math.round(v * 100) / 100) : String(v).replace(/\s*-\s*[^\d\s-]+$/, ""));
     newPage();
     cx.fillStyle = "#111"; cx.font = "bold 44px " + FONT; cx.fillText("الهوندا — نسخة احتياطية", W - M, y + 20);
     cx.font = "24px " + FONT; cx.fillStyle = "#555"; cx.fillText(new Date().toLocaleDateString("ar-EG"), W - M, y + 68); y += 120;
@@ -129,21 +129,21 @@
     const objs = [];
     const jpgs = pages.map(c => { const d = c.toDataURL("image/jpeg", 0.82).split(",")[1]; const bin = atob(d); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; });
     const n = pages.length;
-    push("%PDF-1.4\\n");
-    const add = (num, body) => { offs[num] = len; push(num + " 0 obj\\n"); body.forEach(push); push("\\nendobj\\n"); };
+    push("%PDF-1.4\n");
+    const add = (num, body) => { offs[num] = len; push(num + " 0 obj\n"); body.forEach(push); push("\nendobj\n"); };
     add(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
     add(2, ["<< /Type /Pages /Count " + n + " /Kids [" + pages.map((_, i) => (3 + i * 3) + " 0 R").join(" ") + "] >>"]);
     pages.forEach((c, i) => {
       const p = 3 + i * 3, im = p + 1, ct = p + 2;
       add(p, ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 " + im + " 0 R >> >> /Contents " + ct + " 0 R >>"]);
-      add(im, ["<< /Type /XObject /Subtype /Image /Width " + c.width + " /Height " + c.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpgs[i].length + " >>\\nstream\\n", jpgs[i], "\\nendstream"]);
+      add(im, ["<< /Type /XObject /Subtype /Image /Width " + c.width + " /Height " + c.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpgs[i].length + " >>\nstream\n", jpgs[i], "\nendstream"]);
       const cs = "q 595.28 0 0 841.89 0 0 cm /Im0 Do Q";
-      add(ct, ["<< /Length " + cs.length + " >>\\nstream\\n" + cs + "\\nendstream"]);
+      add(ct, ["<< /Length " + cs.length + " >>\nstream\n" + cs + "\nendstream"]);
     });
     const total = 3 + n * 3, xref = len;
-    push("xref\\n0 " + total + "\\n0000000000 65535 f \\n");
-    for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10, "0") + " 00000 n \\n");
-    push("trailer\\n<< /Size " + total + " /Root 1 0 R >>\\nstartxref\\n" + xref + "\\n%%EOF");
+    push("xref\n0 " + total + "\n0000000000 65535 f \n");
+    for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10, "0") + " 00000 n \n");
+    push("trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF");
     return new Blob(chunks, { type: "application/pdf" });
   }
   function buildPdfUi(S){
