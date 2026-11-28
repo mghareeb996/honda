@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v16";
+const APP_VER = "v17";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -269,7 +269,7 @@ async function submit(entry){
     if (ok === true) { await refreshAfterWrite(); return "sent"; }
     if (ok === false) {
       queueEntry(entry, "unconfirmed");
-      showErr("الشيت مارجّعش تأكيد — التفويلة محفوظة على الموبايل. بص على السجل ودوس تحديث قبل ما تبعت تاني");
+      showErr("اتبعتت للشيت بس لسه مارجعش تأكيد — استنى ثانية ودوس تحديث، أو \"تحقق من الشيت\" في السجل قبل ما تبعت تاني");
       return "unconfirmed";
     }
     queueEntry(entry, "unconfirmed");
@@ -453,7 +453,7 @@ function wirePetrol(){
     const r = out[0];
     if (r === "sent") { toast("اتسجلت في الشيت ✅"); renderAdd(); }
     else if (r === "queued") toast("اتخزنت على الموبايل — مش مرفوعة للشيت", true);
-    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
+    else toast("اتبعتت للشيت — لسه بيتأكد، بص على السجل", true);
   };
 }
 
@@ -506,7 +506,7 @@ function wireOil(){
     const sent = out.every(x => x === "sent");
     if (sent) { toast(rows.length === 2 ? "اتسجلوا سطرين في الشيت ✅" : "اتسجلت في الشيت ✅"); renderAdd(); }
     else if (out.some(x => x === "queued")) toast("في سطور اتخزنت على الموبايل — مش مرفوعة للشيت", true);
-    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
+    else toast("اتبعتت للشيت — لسه بيتأكد، بص على السجل", true);
   };
 }
 
@@ -536,7 +536,7 @@ function wireMaint(){
     const r = out[0];
     if (r === "sent") { toast("اتسجلت في الشيت ✅"); renderAdd(); }
     else if (r === "queued") toast("اتخزنت على الموبايل — مش مرفوعة للشيت", true);
-    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
+    else toast("اتبعتت للشيت — لسه بيتأكد، بص على السجل", true);
   };
 }
 
@@ -694,7 +694,7 @@ function renderLog(){
     ${queued.map((q, qi) => `<div class="entry"><div class="entry-top">
       <span class="entry-date">${q.item || (q.kind === "petrol" ? "تفويلة" : "")} · ${shortDate(q.date)}</span>
       <span class="entry-amt">${fmt(q.amount)} ج</span></div>
-      <div class="entry-meta"><span class="chip demo">${q.qstate === "unconfirmed" ? "مش متأكد إنها اتكتبت" : "مش مرفوعة للشيت"}</span>
+      <div class="entry-meta"><span class="chip demo">${q.qstate === "unconfirmed" ? "اتبعتت — لسه بيتأكد" : "مش مرفوعة للشيت"}</span>
       ${q.odo ? `<span class="chip">${fmt(q.odo)} كم</span>` : ""}
       <button class="chip" data-qi="${qi}" style="cursor:pointer">تحقق من الشيت</button></div></div>`).join("")}` : "";
 
