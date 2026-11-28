@@ -203,3 +203,10 @@ html[data-theme="light"] .card.alert h2{color:#1e3a8a}
 .chip-btn{font:inherit;font-size:12.5px;padding:8px 12px;border-radius:999px;cursor:pointer;
   background:var(--card2);border:1px solid var(--line);color:var(--text)}
 .chip-btn:active{transform:scale(.97)}
+.mline{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:12.5px}
+.mlabel{flex:0 0 74px;color:var(--muted)}
+.mbar{flex:1;height:8px;background:#0d1626;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+.mbar>i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#3b82f6);border-radius:99px}
+.mval{flex:0 0 78px;text-align:end;font-variant-numeric:tabular-nums;font-weight:600}
+.mkm{flex:0 0 66px;text-align:end;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-theme="light"] .mbar{background:#e6ecf6}

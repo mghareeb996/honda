@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v26";
+const APP_VER = "v27";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -90,6 +90,48 @@ function minOdo(){
   const c = currentOdo();
   return (c && c > 0) ? Math.round(c) : null;
 }
+/* ---------- تكلفة الكيلو شهريًا ---------- */
+function monthBuckets(){
+  const map = {};
+  (S.petrol || []).forEach(p => {
+    const d = parseSheetDate(p.date);
+    if (!d) return;
+    const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    if (!map[key]) map[key] = { key: key, m: d.getMonth(), y: d.getFullYear(), spend: 0, km: 0, litres: 0, n: 0 };
+    map[key].spend += p.amount || 0;
+    map[key].km += p.km || 0;
+    map[key].litres += p.litres || 0;
+    map[key].n++;
+  });
+  return Object.values(map).sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
+function costPerKmCard(){
+  const buckets = monthBuckets().filter(b => b.km > 0);
+  if (buckets.length < 2) return "";
+  const rows = buckets.slice(-6);
+  const max = Math.max(...rows.map(b => b.spend / b.km));
+  const last = rows[rows.length - 1], prev = rows[rows.length - 2];
+  const cLast = last.spend / last.km, cPrev = prev.spend / prev.km;
+  const diff = cPrev ? ((cLast - cPrev) / cPrev) * 100 : 0;
+  const up = diff > 0;
+  const body = rows.map(b => {
+    const c = b.spend / b.km;
+    const w = Math.max(6, Math.round((c / max) * 100));
+    return `<div class="mline">
+      <span class="mlabel">${AR_MONTHS[b.m]} ${String(b.y).slice(2)}</span>
+      <span class="mbar"><i style="width:${w}%"></i></span>
+      <span class="mval">${fmt(c, 2)} ج/كم</span>
+      <span class="mkm">${fmt(b.km)} كم</span>
+    </div>`;
+  }).join("");
+  return `<div class="card">
+    <h2>${ic("chart")} تكلفة الكيلو شهريًا</h2>
+    ${body}
+    <p class="hint">${up ? "▲" : "▼"} ${Math.abs(diff).toFixed(1)}% عن ${AR_MONTHS[prev.m]} — ${fmt(cLast, 2)} ج/كم الشهر ده مقابل ${fmt(cPrev, 2)} ج/كم.</p>
+  </div>`;
+}
+
 /* ---------- الوضع النهاري/الليلي ---------- */
 function themeNow(){ return localStorage.getItem("honda_theme") || "dark"; }
 function applyTheme(){
@@ -192,6 +234,7 @@ function toast(msg, bad=false){
 
 /* ---------- icons (svg, عشان متعتمدش على إيموجي في أي جهاز) ---------- */
 const ICONS = {
+  chart:  '<path d="M4 20V6M4 20h16"/><rect x="7" y="12" width="3" height="6" rx="1"/><rect x="12" y="9" width="3" height="9" rx="1"/><rect x="17" y="5" width="3" height="13" rx="1"/>',
   bell:   '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   fuel:   '<path d="M4 21V5a2 2 0 0 1 2-2h4.5a2 2 0 0 1 2 2v16"/><path d="M3 21h11"/><path d="M12.5 9.5h2.2a2 2 0 0 1 2 2V17a1.6 1.6 0 0 0 3.2 0v-6.2L18 8.6"/><path d="M6.5 6.8h3.5v3.4H6.5z"/>',
   oil:    '<path d="M12 3.2s6.2 6.4 6.2 10.4A6.2 6.2 0 0 1 5.8 13.6C5.8 9.6 12 3.2 12 3.2z"/>',
@@ -795,6 +838,8 @@ function renderStatus(){
         <div class="pitem"><span class="muted">الإجمالي</span><b>${fmt(sum.grand_total)} ج</b></div>
       </div>
     </div>
+
+    ${costPerKmCard()}
 
     <div class="card">
       <h2>${ic("bell")} الإشعارات</h2>
