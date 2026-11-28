@@ -29,7 +29,7 @@ const HONDA_API = {
 
   async _fetchRead(){
     const ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 12000);
+    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 15000);
     try {
       const res = await fetch(this._readUrl("read"), { method: "GET", cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
       const data = await res.json();
@@ -47,7 +47,7 @@ const HONDA_API = {
     return new Promise((resolve, reject) => {
       const cb = "hondaCb_" + Math.random().toString(36).slice(2);
       const s = document.createElement("script");
-      const t = setTimeout(() => { cleanup(); reject(Object.assign(new Error("timeout"), { code: "timeout" })); }, 12000);
+      const t = setTimeout(() => { cleanup(); reject(Object.assign(new Error("timeout"), { code: "timeout" })); }, 8000);
       function cleanup(){ clearTimeout(t); delete window[cb]; s.remove(); }
       window[cb] = data => {
         cleanup();
@@ -100,27 +100,33 @@ const HONDA_API = {
         ok ? resolve({ ok: true, via: "iframe" }) : reject(Object.assign(new Error("network"), { code: "network" }));
       };
       ifr.onload = () => finish(true);
-      setTimeout(() => finish(false), 12000);
+      setTimeout(() => finish(false), 20000);
       try { form.submit(); } catch (e) { finish(false); }
     });
   },
 
-  /* كتابة سطر جديد */
+  /* كتابة سطر جديد
+     بيرجع {via:"fetch", data} لما الشيت نفسه يرد (ده تأكيد حقيقي)،
+     و{via:"iframe", unconfirmed:true} لما نضطر نستخدم الفورم المخفي (مش بنشوف الرد). */
   async append(entry) {
     if (!this.ready) throw Object.assign(new Error("no api"), { code: "no api" });
+    const ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 20000);
     try {
       const res = await fetch(this.cfg.url, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },   // مش application/json — عشان مفيش preflight
-        body: JSON.stringify({ ...entry, code: this.cfg.code })
+        body: JSON.stringify({ ...entry, code: this.cfg.code }),
+        signal: ctrl ? ctrl.signal : undefined
       });
       const data = await res.json();
-      if (!data.ok) throw Object.assign(new Error(data.error || "rejected"), { code: data.error || "rejected" });
-      return data;
+      if (!data || !data.ok) throw Object.assign(new Error((data && data.error) || "rejected"), { code: (data && data.error) || "rejected" });
+      return { ok: true, via: "fetch", data };
     } catch (err) {
       if (err && err.code && err.code !== "network" && err.code !== "timeout") throw err;   // رد من الشيت نفسه
-      return await this._iframePost(entry);      // خطة تانية: فورم مخفي من غير CORS
-    }
+      await this._iframePost(entry);      // خطة تانية: فورم مخفي من غير CORS — الرد مش بيتشاف
+      return { ok: true, via: "iframe", unconfirmed: true };
+    } finally { clearTimeout(timer); }
   }
 };
 

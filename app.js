@@ -3,6 +3,7 @@
    بيتغير مصدر القراءة والكتابة في مكان واحد بس: DATASOURCE تحت. */
 
 const STORE_KEY = "honda_queue_v1";
+const CACHE_KEY = "honda_cache_v1";
 
 const CONFIG = { mode: HONDA_API.ready ? "live" : "demo" };   // "demo" = بيانات نموذج، "live" = الباك اند بتاع Apps Script
 /* في وضع الشيت مفيش أي بيانات نمو في الصفحة — البيانات بتيجي من الشيت بس */
@@ -15,7 +16,11 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v13";
+const APP_VER = "v14";
+/* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
+   لو النت أو الشيت اتأخر */
+let lastGoodAt = null;
+let syncFresh = false;
 window.addEventListener("error", e => {
   if (window.__errShown) return;
   window.__errShown = 1;
@@ -42,7 +47,23 @@ function shortDate(v){
   return `${d.getDate()} ${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 function loadQueue(){ try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch(e){ return []; } }
-function saveQueue(){ localStorage.setItem(STORE_KEY, JSON.stringify(state.queue)); }
+function saveQueue(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(state.queue)); } catch(e){} }
+function applyData(d){
+  Object.assign(S, {
+    summary: d.summary || S.summary, petrol: d.petrol || [], oil: d.oil || [],
+    maintenance: d.maintenance || [], prices: d.prices || S.prices
+  });
+}
+function saveCache(d){
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({
+      at: new Date().toISOString(), summary: d.summary || {}, petrol: d.petrol || [],
+      oil: d.oil || [], maintenance: d.maintenance || [], prices: d.prices || {}
+    }));
+  } catch(e) {}
+}
+function loadCache(){ try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch(e){ return null; } }
+function hhmm(d){ return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
 
 function lastPetrol(){
   const list = [...S.petrol].filter(p => p.odo);
@@ -98,11 +119,13 @@ async function loadLive(quiet=false){
   if (REQUIRE_CODE && !HONDA_API.hasCode) return false;
   try {
     const d = await HONDA_API.read();
-    Object.assign(S, {
-      summary: d.summary || S.summary, petrol: d.petrol || [], oil: d.oil || [],
-      maintenance: d.maintenance || [], prices: d.prices || S.prices
-    });
+    applyData(d);
+    saveCache(d);
+    lastGoodAt = d.server_time ? new Date(d.server_time) : new Date();
+    if (isNaN(lastGoodAt.getTime())) lastGoodAt = new Date();
+    syncFresh = true;
     unlocked = true;
+    setConnBanner("live");
     setSyncLine(d.server_time);
     render();
     if (!quiet) toast("اتقرأ من الشيت");
@@ -111,9 +134,22 @@ async function loadLive(quiet=false){
     lastReadError = e || new Error("unknown");
     const msg = readErrorText(e);
     if (CONFIG.mode === "live" && REQUIRE_CODE && !unlocked) { codeGate(msg, (e && e.code) || ""); return false; }
+    syncFresh = false;
+    setConnBanner(lastGoodAt ? "cache" : "down");
+    setSyncLine();
     toast(msg, true);
     return false;
   }
+}
+
+/* شريط الحالة اللي تحت الهيدر: متوصل / آخر نسخة محفوظة / مش متوصل */
+function setConnBanner(kind){
+  const b = document.querySelector(".demo-banner");
+  if (!b) return;
+  b.classList.toggle("live", kind === "live");
+  if (kind === "live") b.textContent = "متوصل بالشيت — أي إدخال بيتكتب على طول";
+  else if (kind === "cache") b.textContent = "مفيش اتصال بالشيت دلوقتي — بيعرض آخر قراءة محفوظة" + (lastGoodAt ? " (" + hhmm(lastGoodAt) + ")" : "");
+  else b.textContent = "مش قادر أوصل للشيت — دوس تحديث وجرّب تاني";
 }
 
 /* ---------- أول مرة: كود التطبيق ---------- */
@@ -171,23 +207,107 @@ function codeGate(msg, detail){
 }
 
 /* ---------- submit: بيبعت للباك اند لو شغال، وإلا بيحفظ في الانتظار ---------- */
-async function submit(entry){
-  if (CONFIG.mode === "live" && HONDA_API.ready) {
+/* ---------- إرسال ---------- */
+function queueEntry(entry, state_){
+  state.queue.push({ ...entry, at: new Date().toISOString(), qstate: state_ || "queued" });
+  saveQueue();
+}
+
+/* بعد الكتابة: بنقرا الشيت تاني عشان الأرقام تتحدّث */
+async function refreshAfterWrite(){
+  try { await withTimeout(loadLive(true), 22000, "timeout"); return true; }
+  catch (e) { return false; }
+}
+
+/* لو الشيت مش بيبعت رد (فورم مخفي)، بنتأكد بالقراءة إن السطر وصل فعلاً
+   true = اتأكدنا إنه موجود · false = الشيت اتقرا ومفيش سطر · null = مش عارفين */
+async function confirmWritten(entry){
+  for (let i = 0; i < 2; i++){
     try {
-      await HONDA_API.append(entry);
-      await loadLive(true);
-      return "sent";
-    }
-    catch (e) {
-      state.queue.push({ ...entry, at: new Date().toISOString() });
-      saveQueue();
-      showErr("الإضافة اتخزنت على الموبايل بس — مش مرفوعة للشيت · " + ((e && e.code) || (e && e.message) || "fail"));
-      return "queued";
+      const d = await withTimeout(HONDA_API.read(), 16000, "timeout");
+      const list = entry.kind === "petrol" ? (d.petrol || [])
+                 : entry.kind === "oil" ? (d.oil || []) : (d.maintenance || []);
+      const hit = list.some(r => {
+        if (Number(r.amount) !== Number(entry.amount)) return false;
+        if (entry.odo && r.odo && Number(r.odo) !== Number(entry.odo)) return false;
+        const a = parseSheetDate(r.date), b = parseSheetDate(entry.date);
+        if (a && b) return a.getTime() === b.getTime();
+        return true;
+      });
+      if (hit){
+        applyData(d); saveCache(d);
+        lastGoodAt = new Date(); syncFresh = true;
+        setConnBanner("live"); setSyncLine(); render();
+        return true;
+      }
+      return false;
+    } catch (e) {
+      if (i === 1) return null;
+      await new Promise(r => setTimeout(r, 2500));
     }
   }
-  state.queue.push({ ...entry, at: new Date().toISOString() });
-  saveQueue();
+  return null;
+}
+
+/* "sent" = الشيت أكّد · "unconfirmed" = الشيت اتقرا والسطر مش موجود
+   "queued" = مش عارفين، متخزنة على الموبايل */
+async function submit(entry){
+  if (CONFIG.mode === "live" && HONDA_API.ready) {
+    let r = null;
+    try {
+      r = await withTimeout(HONDA_API.append(entry), 30000, "timeout");
+    } catch (e) {
+      queueEntry(entry, "queued");
+      const msg = "الإضافة اتخزنت على الموبايل — مش مرفوعة للشيت";
+      showErr(msg + " · " + ((e && e.code) || (e && e.message) || "fail"));
+      return "queued";
+    }
+    if (r && r.via === "fetch") { await refreshAfterWrite(); return "sent"; }
+    const ok = await confirmWritten(entry);
+    if (ok === true) { await refreshAfterWrite(); return "sent"; }
+    if (ok === false) {
+      queueEntry(entry, "unconfirmed");
+      showErr("الشيت مارجّعش تأكيد — التفويلة محفوظة على الموبايل. بص على السجل ودوس تحديث قبل ما تبعت تاني");
+      return "unconfirmed";
+    }
+    queueEntry(entry, "unconfirmed");
+    showErr("الشيت بطيء ومش راضي يتقرا — التفويلة محفوظة على الموبايل. دوس تحديث وشوف لو ظهرت في السجل");
+    return "unconfirmed";
+  }
+  queueEntry(entry, "queued");
   return "queued";
+}
+
+/* زر الحفظ: بيتقفل وبيبان عليه إنه بيبعت، وبيترجع حالته في الآخر */
+async function saveFlow(btn, entries){
+  const orig = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "بيبعت للشيت…"; }
+  showErr("");
+  try {
+    const out = [];
+    for (const e of entries) out.push(await submit(e));
+    return out;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig || "حفظ"; }
+  }
+}
+
+/* تحقق من سطر متخزن على الموبايل (مش متأكد إنه وصل) */
+async function verifyQueued(i){
+  const q = state.queue[i];
+  if (!q) return;
+  toast("بتأكد من الشيت…");
+  const ok = await confirmWritten(q);
+  if (ok === true){
+    state.queue.splice(i, 1); saveQueue();
+    toast("كانت اتكتبت في الشيت ✅");
+    render();
+  } else if (ok === false){
+    toast("لسه مش في الشيت — دوس ابعت تاني", true);
+    showErr("السطر ده مش موجود في الشيت — تقدر تبعته تاني من تاب الإضافة");
+  } else {
+    toast("الشيت مش راضي يتقرا — جرّب تحديث", true);
+  }
 }
 
 /* ---------- shell ---------- */
@@ -197,10 +317,10 @@ function setSyncLine(serverTime){
     $("#sync-time").textContent = "مقفول — اكتب الكود";
     return;
   }
-  let now = serverTime ? new Date(serverTime) : new Date();
+  let now = serverTime ? new Date(serverTime) : (lastGoodAt || new Date());
   if (isNaN(now.getTime())) now = new Date();
-  const t = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
-  $("#sync-time").textContent = `آخر قراءة ${t}`;
+  const t = hhmm(now);
+  $("#sync-time").textContent = (syncFresh ? "آخر قراءة " : "آخر قراءة محفوظة ") + t;
   $("#sync-line").firstChild.textContent = CONFIG.mode === "live" ? "بيانات الشيت · " : "بيانات نموذج · ";
 }
 
@@ -322,15 +442,16 @@ function wirePetrol(){
   Object.values(els).forEach(e => e.addEventListener("input", upd));
   upd();
 
-  $("#save-btn").onclick = () => {
+  $("#save-btn").onclick = async () => {
     const amount = num(els.amount.value), odo = num(els.odo.value);
     if (!amount || amount <= 0) return toast("اكتب المبلغ الأول", true);
     if (!odo || odo <= 0) return toast("اكتب قراءة العداد", true);
-    submit({kind:"petrol", date:els.date.value, amount, fuel:els.fuel.value, odo,
-      full:els.full.value, usage:els.usage.value}).then(r => {
-        toast(r === "sent" ? "اتسجلت في الشيت" : "اتسجلت في المعاينة — لسه مش مرفوعة للشيت");
-        renderAdd();
-      });
+    const out = await saveFlow($("#save-btn"), [{kind:"petrol", date:els.date.value, amount, fuel:els.fuel.value, odo,
+      full:els.full.value, usage:els.usage.value}]);
+    const r = out[0];
+    if (r === "sent") { toast("اتسجلت في الشيت ✅"); renderAdd(); }
+    else if (r === "queued") toast("اتخزنت على الموبايل — مش مرفوعة للشيت", true);
+    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
   };
 }
 
@@ -367,7 +488,7 @@ function oilForm(){
 function wireOil(){
   const split = $("#f-split"), wrap = $("#filter-wrap");
   split.onchange = () => { wrap.style.display = split.value === "two" ? "block" : "none"; };
-  $("#save-btn").onclick = () => {
+  $("#save-btn").onclick = async () => {
     const amount = num($("#f-amount").value), odo = num($("#f-odo").value), item = $("#f-item").value.trim();
     if (!item) return toast("اكتب نوع الصيانة", true);
     if (!amount) return toast("اكتب المبلغ", true);
@@ -379,12 +500,11 @@ function wireOil(){
       rows[0].item = item.startsWith("زيت") ? item : "زيت " + item;
       rows.push({item:"فلتر زيت", amount:fa});
     }
-    Promise.all(rows.map(r => submit({kind:"oil", date:$("#f-date").value, item:r.item, amount:r.amount, odo}))).then(res => {
-      const sent = res.every(x => x === "sent");
-      toast(sent ? (rows.length === 2 ? "اتسجلوا سطرين في الشيت" : "اتسجلت في الشيت")
-                 : (rows.length === 2 ? "اتسجلوا سطرين في المعاينة" : "اتسجلت في المعاينة"));
-      renderAdd();
-    });
+    const out = await saveFlow($("#save-btn"), rows.map(r => ({kind:"oil", date:$("#f-date").value, item:r.item, amount:r.amount, odo})));
+    const sent = out.every(x => x === "sent");
+    if (sent) { toast(rows.length === 2 ? "اتسجلوا سطرين في الشيت ✅" : "اتسجلت في الشيت ✅"); renderAdd(); }
+    else if (out.some(x => x === "queued")) toast("في سطور اتخزنت على الموبايل — مش مرفوعة للشيت", true);
+    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
   };
 }
 
@@ -405,15 +525,16 @@ function maintForm(){
 }
 
 function wireMaint(){
-  $("#save-btn").onclick = () => {
+  $("#save-btn").onclick = async () => {
     const item = $("#f-item").value.trim(), amount = num($("#f-amount").value);
     if (!item) return toast("اكتب الصيانة", true);
     if (!amount) return toast("اكتب المبلغ", true);
-    submit({kind:"maint", date:$("#f-date").value, item, cat:$("#f-cat").value,
-      amount, odo:num($("#f-odo").value), notes:$("#f-notes").value.trim()}).then(r => {
-        toast(r === "sent" ? "اتسجلت في الشيت" : "اتسجلت في المعاينة — لسه مش مرفوعة للشيت");
-        renderAdd();
-      });
+    const out = await saveFlow($("#save-btn"), [{kind:"maint", date:$("#f-date").value, item, cat:$("#f-cat").value,
+      amount, odo:num($("#f-odo").value), notes:$("#f-notes").value.trim()}]);
+    const r = out[0];
+    if (r === "sent") { toast("اتسجلت في الشيت ✅"); renderAdd(); }
+    else if (r === "queued") toast("اتخزنت على الموبايل — مش مرفوعة للشيت", true);
+    else toast("مش متأكد إنها اتكتبت — بص على السجل", true);
   };
 }
 
@@ -568,11 +689,12 @@ function renderLog(){
     </div>`;
   }).join("");
   const queuedHtml = queued.length ? `<div class="section-title">في الانتظار (من التطبيق)</div>
-    ${queued.map(q => `<div class="entry"><div class="entry-top">
+    ${queued.map((q, qi) => `<div class="entry"><div class="entry-top">
       <span class="entry-date">${q.item || (q.kind === "petrol" ? "تفويلة" : "")} · ${shortDate(q.date)}</span>
       <span class="entry-amt">${fmt(q.amount)} ج</span></div>
-      <div class="entry-meta"><span class="chip demo">مش مرفوعة للشيت</span>
-      ${q.odo ? `<span class="chip">${fmt(q.odo)} كم</span>` : ""}</div></div>`).join("")}` : "";
+      <div class="entry-meta"><span class="chip demo">${q.qstate === "unconfirmed" ? "مش متأكد إنها اتكتبت" : "مش مرفوعة للشيت"}</span>
+      ${q.odo ? `<span class="chip">${fmt(q.odo)} كم</span>` : ""}
+      <button class="chip" data-qi="${qi}" style="cursor:pointer">تحقق من الشيت</button></div></div>`).join("")}` : "";
 
   $("#view").innerHTML = `
     <div class="seg">${segs.map(([id, label]) => `<button data-log="${id}" class="${state.logSeg===id?"on":""}">${label}</button>`).join("")}</div>
@@ -580,6 +702,7 @@ function renderLog(){
     <div class="section-title">من الشيت</div>
     ${groupsHtml || `<div class="list"><p class="muted small">مفيش سجلات</p></div>`}`;
   $$("#view .seg button").forEach(b => b.onclick = () => { state.logSeg = b.dataset.log; render(); });
+  $$("#view [data-qi]").forEach(b => b.onclick = () => verifyQueued(+b.dataset.qi));
   $$("#view .mhead").forEach(b => b.onclick = () => {
     const open = b.parentElement.classList.toggle("open");
     state.openMonths[seg + ":" + b.dataset.mk] = open;
@@ -591,13 +714,30 @@ $("#tabbar").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
   state.tab = b.dataset.tab; render();
 });
+/* لو فيه نسخة أحدث: بنوري شريط ونسيبه هو يدوس — مش بنعمل ريلود لوحدنا
+   (الريلود التلقائي على نت ضعيف بيطلّع "Failed to reload") */
 function reloadIfNewer(){
-  return withTimeout(fetch("version.json?bypass=1&t=" + Date.now(), { cache: "no-store" }).then(r => r.json()), 4000)
+  return withTimeout(fetch("version.json?bypass=1&t=" + Date.now(), { cache: "no-store" }).then(r => r.json()), 5000)
     .then(j => {
-      if (j && j.build && j.build !== APP_VER) { location.reload(); return true; }
-      return false;
+      if (!j || !j.build || j.build === APP_VER) return false;
+      showUpdateBar(j.build);
+      return true;
     })
     .catch(() => false);
+}
+function showUpdateBar(build){
+  const bar = document.getElementById("update-bar");
+  if (!bar || bar.style.display === "block") return;
+  bar.innerHTML = "";
+  const span = document.createElement("span");
+  span.textContent = "فيه نسخة أحدث (" + build + ") — ";
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "حدّث التطبيق";
+  b.style.cssText = "background:#f8d98a;color:#3b2f0b;border:0;border-radius:8px;font:inherit;font-size:11.5px;padding:3px 10px;cursor:pointer";
+  b.onclick = () => { if (navigator.onLine === false) { toast("مفيش نت — جرّب بعد ما النت يرجع", true); return; } location.reload(); };
+  bar.appendChild(span); bar.appendChild(b);
+  bar.style.display = "block";
 }
 $("#refresh-btn").onclick = async () => {
   const btn = $("#refresh-btn");
@@ -605,11 +745,13 @@ $("#refresh-btn").onclick = async () => {
   if (btn) btn.classList.add("spin");
   showErr("");
   toast("بيقرأ من الشيت…");
+  /* الشيت أحيانًا بياخد وقته (خصوصًا على نت الموبايل) — بنطمنه إننا لسه بنستنى */
+  const slow = setTimeout(() => { toast("الشيت بطيء… بستنى لحد ٣٠ ثانية"); }, 7000);
   try {
     if (CONFIG.mode === "live") {
       let ok = false;
       try {
-        ok = await withTimeout(loadLive(), 14000, "timeout");
+        ok = await withTimeout(loadLive(), 30000, "timeout");
       } catch (e) {
         lastReadError = e;
         ok = false;
@@ -618,7 +760,7 @@ $("#refresh-btn").onclick = async () => {
         const code = (lastReadError && lastReadError.code) || "";
         const msg = readErrorText(lastReadError);
         toast(msg, true);
-        showErr(msg + (code ? " · " + code : ""));
+        showErr(msg + (code ? " · " + code : "") + (lastGoodAt ? " · باعرض آخر نسخة محفوظة (" + hhmm(lastGoodAt) + ")" : ""));
       } else {
         showErr("");
       }
@@ -633,6 +775,7 @@ $("#refresh-btn").onclick = async () => {
     toast(msg, true);
     showErr(msg + " · " + ((e && e.message) || "exception"));
   } finally {
+    clearTimeout(slow);
     if (btn) btn.classList.remove("spin");
   }
 };
@@ -651,8 +794,8 @@ function showErr(msg){
   if (!el) return;
   if (!msg) { el.style.display = "none"; el.innerHTML = ""; return; }
   el.innerHTML = '<span class="eb-txt"></span>' +
-    '<button type="button" id="eb-diag">تشخيص</button>' +
-    '<button type="button" id="eb-close">×</button>';
+    '<span class="eb-btns"><button type="button" id="eb-diag">تشخيص</button>' +
+    '<button type="button" id="eb-close">×</button></span>';
   el.querySelector(".eb-txt").textContent = APP_VER + " · " + msg;
   el.style.display = "flex";
   el.querySelector("#eb-close").onclick = () => showErr("");
@@ -661,7 +804,7 @@ function showErr(msg){
 /* بيجرب التلات طرق وبيوري نتيجة كل واحدة */
 async function diagnose(){
   const out = [];
-  try { await withTimeout(HONDA_API._jsonpRead(), 9000); out.push("jsonp ok"); }
+  try { await withTimeout(HONDA_API._jsonpRead(), 8000); out.push("jsonp ok"); }
   catch (e) { out.push("jsonp " + ((e && e.code) || "fail")); }
   try { const r = await withTimeout(fetch(HONDA_API._readUrl("read"), { cache: "no-store" }), 9000); const j = await r.json(); out.push("fetch " + (j && j.ok ? "ok" : (j && j.error) || "bad")); }
   catch (e) { out.push("fetch " + ((e && e.code) || (e && e.name) || "fail")); }
@@ -675,13 +818,7 @@ async function diagnose(){
 (function checkBuild(){
   try {
     withTimeout(fetch("version.json?bypass=1&t=" + Date.now(), { cache: "no-store" }).then(r => r.json()), 4000)
-      .then(j => {
-        if (!j || !j.build || j.build === APP_VER) return;
-        const bar = document.getElementById("update-bar");
-        if (!bar) return;
-        bar.textContent = "فيه نسخة أحدث من التطبيق (" + j.build + ") — اقفل التطبيق من مبدّل التطبيقات وافتحه تاني";
-        bar.style.display = "block";
-      })
+      .then(j => { if (j && j.build && j.build !== APP_VER) showUpdateBar(j.build); })
       .catch(() => {});
   } catch (_) {}
 })();
@@ -690,12 +827,22 @@ const [hashTab, hashSeg] = (location.hash || "").replace("#", "").split("/");
 if (["add","status","log"].includes(hashTab)) state.tab = hashTab;
 if (["petrol","oil","maint"].includes(hashSeg)) state.seg = hashSeg;
 if (CONFIG.mode === "live") {
-  const banner = document.querySelector(".demo-banner");
-  banner.classList.add("live");
-  banner.textContent = "متوصل بالشيت — أي إدخال بيتكتب على طول";
+  /* بنعرض آخر قراءة محفوظة على طول — الحالة والسجل ميفضلوش فاضيين لو النت بطيء */
+  const cached = loadCache();
+  if (cached) {
+    applyData(cached);
+    const t = cached.at ? new Date(cached.at) : null;
+    lastGoodAt = (t && !isNaN(t.getTime())) ? t : null;
+    syncFresh = false;
+  }
+  setConnBanner(cached ? "cache" : "live");
   setSyncLine();
-  if (!REQUIRE_CODE) { unlocked = true; loadLive(true); }
-  else if (HONDA_API.hasCode) { $("#view").innerHTML = '<div class="card" style="margin-top:18px"><p class="hint">بيفتح…</p></div>'; loadLive(true); }
+  render();
+  if (!REQUIRE_CODE) {
+    unlocked = true;
+    loadLive(true).then(ok => { if (!ok) { setConnBanner(lastGoodAt ? "cache" : "down"); setSyncLine(); } });
+  }
+  else if (HONDA_API.hasCode) { loadLive(true); }
   else codeGate();
 } else {
   setSyncLine();
