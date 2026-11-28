@@ -210,3 +210,8 @@ html[data-theme="light"] .card.alert h2{color:#1e3a8a}
 .mval{flex:0 0 78px;text-align:end;font-variant-numeric:tabular-nums;font-weight:600}
 .mkm{flex:0 0 66px;text-align:end;color:var(--muted);font-variant-numeric:tabular-nums}
 html[data-theme="light"] .mbar{background:#e6ecf6}
+
+.svc-it{border-top:1px solid var(--line);padding:10px 0}
+.svc-it summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.svc-it summary::-webkit-details-marker{display:none}
+.svc-it .row2{margin-top:10px}

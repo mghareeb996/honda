@@ -25,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v28";
+const APP_VER = "v29";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -792,6 +792,8 @@ function renderStatus(){
         : `فاضل ${fmt(kmLeft)} كم على تغيير الزيت (الجاي عند ${fmt(nextOil)} كم).`}</p>
     </div>` : ""}
 
+    ${window.HONDA_SVC ? HONDA_SVC.alerts(S, odo) : ""}
+
     ${since !== null && since >= remindDays() ? `<div class="card alert">
       <h2>${ic("calendar")} بقالك ${since} يوم من غير تفويلة</h2>
       <p class="hint">آخر تفويلة كانت ${shortDate(last && last.date)} — لو فوّلت، سجّلها من تاب إضافة.</p>
@@ -822,6 +824,8 @@ function renderStatus(){
       <div class="oilrow"><span>آخر تغيير عند ${fmt(nextOil - interval)}</span><span>الجاي عند ${fmt(nextOil)}</span></div>
       <p class="hint">${oilSoon ? `فاضل ${fmt(kmLeft)} كم — جهّز تغيير الزيت.` : `فاضل ${fmt(kmLeft)} كم.`}</p>
     </div>
+
+    ${window.HONDA_SVC ? HONDA_SVC.card(S, odo) : ""}
 
     ${chart ? `<div class="card">
       <h2>${ic("fuel")} كم/لتر — آخر ${chart.count} تفويلة</h2>
@@ -880,6 +884,8 @@ function renderStatus(){
     </div>
 
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
+
+  if (window.HONDA_SVC) HONDA_SVC.wire(S, odo, () => render());
 
   const sel = $("#remind-days");
   if (sel) sel.onchange = () => { setRemindDays(Number(sel.value)); render(); };
