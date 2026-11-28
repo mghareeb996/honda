@@ -11,12 +11,20 @@ const S = (CONFIG.mode === "live")
   ? { summary: {}, petrol: [], oil: [], maintenance: [], prices: (window.SNAPSHOT || {}).prices || {"80":20.75,"92":22.25,"95":24} }
   : window.SNAPSHOT;
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
+const FUELS = ["92", "95", "80"];
+function fuelOptions(selected){
+  return FUELS.map(f => {
+    const p = PRICES[f];
+    const label = p ? `${f} — ${fmt(p, 2)} ج/لتر` : f;
+    return `<option value="${f}" ${String(selected) === f ? "selected" : ""}>${label}</option>`;
+  }).join("");
+}
 const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, queue: loadQueue() };
 /* ⚠️ مفتاح الكود: false = التطبيق بيفتح من غير كود (وضع التجربة بس)
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v21";
+const APP_VER = "v22";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -435,16 +443,12 @@ function petrolForm(){
       </div>
       <div class="field">
         <label>نوع البنزين</label>
-        <select id="f-fuel">
-          <option value="92" selected>92</option>
-          <option value="95">95</option>
-          <option value="80">80</option>
-        </select>
+        <select id="f-fuel">${fuelOptions("92")}</select>
       </div>
     </div>
 
     <div class="field">
-      <label>عندك عدد لترات؟ (سعر اللتر ${fmt(PRICES["92"],2)} ج)</label>
+      <label id="f-litres-label">عندك عدد لترات؟ (سعر اللتر ${fmt(PRICES["92"],2)} ج — 92)</label>
       <div style="display:flex;gap:8px">
         <input type="number" id="f-litres" inputmode="decimal" placeholder="20">
         <button type="button" class="btn ghost" id="fill-amount" style="flex:0 0 auto;padding:12px 14px;width:auto">املأ المبلغ</button>
@@ -494,6 +498,8 @@ function wirePetrol(){
     const litres = amount && price ? amount / price : null;
     const km = (odo && last && last.odo) ? odo - last.odo : null;
     $("#p-price").textContent = price ? `${fmt(price,2)} ج` : "—";
+    const ll = $("#f-litres-label");
+    if (ll) ll.textContent = price ? `عندك عدد لترات؟ (سعر اللتر ${fmt(price,2)} ج — ${els.fuel.value})` : "عندك عدد لترات؟";
     $("#p-litres").textContent = litres ? `${fmt(litres,2)} لتر` : "—";
     $("#p-km").textContent = km !== null ? `${fmt(km)} كم` : "—";
     $("#p-kmpl").textContent = (km !== null && litres) ? `${fmt(km/litres,2)}` : "—";
@@ -706,7 +712,7 @@ function renderStatus(){
         <div class="field"><label>العداد</label><input type="number" id="e-odo" inputmode="numeric" value="${last.odo ?? ""}"></div>
       </div>
       <div class="row2">
-        <div class="field"><label>نوع البنزين</label><select id="e-fuel">${["80","92","95"].map(f => `<option value="${f}" ${String(last.fuel) === f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+        <div class="field"><label>نوع البنزين</label><select id="e-fuel">${fuelOptions(last.fuel)}</select></div>
         <div class="field"><label>الاستخدام</label><select id="e-usage">${USAGE.map(u => `<option ${last.usage === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
       </div>
       <button class="btn" id="e-save">احفظ التعديل</button>
