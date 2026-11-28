@@ -12,6 +12,7 @@ const S = (CONFIG.mode === "live")
   : window.SNAPSHOT;
 const PRICES = S.prices || {"80":20.75,"92":22.25,"95":24};
 const FUELS = ["92", "95", "80"];
+const VAPID_PUBLIC = "BIk7hE6Jz6ToyN6kOA1wI3D22vAd0ybnWAuwbz5cUwKJcMyZkduXdPMYDvpCkW7l9ZrLPPfBXztDQ3o8Tsd8giQ";
 function fuelOptions(selected){
   return FUELS.map(f => {
     const p = PRICES[f];
@@ -24,7 +25,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v22";
+const APP_VER = "v23";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -89,6 +90,55 @@ function minOdo(){
   const c = currentOdo();
   return (c && c > 0) ? Math.round(c) : null;
 }
+/* ---------- إشعارات (Web Push) ---------- */
+function pushSupported(){
+  return ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
+}
+function isStandalone(){
+  return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+}
+function pushButtonLabel(){
+  if (!pushSupported()) return "الإشعارات مش مدعومة";
+  if (Notification.permission === "granted" && localStorage.getItem("honda_push_on") === "1") return "الإشعارات مفعّلة — اقفلها";
+  return "فعّل الإشعارات";
+}
+function pushSupportText(){
+  if (!pushSupported()) return "المتصفح ده مش بيدعم الإشعارات. على الآيفون لازم iOS 16.4 أو أحدث، والتطبيق على الشاشة الرئيسية.";
+  if (!isStandalone()) return "عشان الإشعارات تشتغل على الآيفون: Share ← Add to Home Screen، وبعدين افتح التطبيق من الأيقونة وفعّلها من هنا.";
+  if (Notification.permission === "denied") return "الإشعارات مرفوضة من إعدادات الآيفون — Settings ← Notifications ← الهوندا ← Allow.";
+  if (Notification.permission === "granted" && localStorage.getItem("honda_push_on") === "1") return "مفعّلة ✓ — هتوصلك تنبيهات الزيت والفلتر والتفويلة.";
+  return "هنبعتلك تنبيه لما الزيت أو الفلتر يقرب، ولما تعدي مدة التفويلة.";
+}
+function b64ToU8(b64){
+  const pad = "=".repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function pushSubscribe(){
+  if (!pushSupported()) { toast("الإشعارات مش مدعومة على المتصفح ده", true); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { toast("لازم توافق على الإشعارات", true); render(); return; }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+  await HONDA_API.append({ kind: "push-sub", sub: sub.toJSON(), ua: navigator.userAgent });
+  localStorage.setItem("honda_push_on", "1");
+  toast("الإشعارات اتفعّلت ✅");
+  render();
+}
+async function pushUnsubscribe(){
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+  } catch (_) {}
+  localStorage.removeItem("honda_push_on");
+  toast("الإشعارات اتقفلت");
+  render();
+}
+
 function minOdoExcludingLast(){
   const rows = S.petrol.slice(0, -1).map(p => Number(p.odo)).filter(n => n > 0);
   const oils = (S.oil || []).map(o => Number(o.odo)).filter(n => n > 0);
@@ -127,6 +177,7 @@ function toast(msg, bad=false){
 
 /* ---------- icons (svg, عشان متعتمدش على إيموجي في أي جهاز) ---------- */
 const ICONS = {
+  bell:   '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   fuel:   '<path d="M4 21V5a2 2 0 0 1 2-2h4.5a2 2 0 0 1 2 2v16"/><path d="M3 21h11"/><path d="M12.5 9.5h2.2a2 2 0 0 1 2 2V17a1.6 1.6 0 0 0 3.2 0v-6.2L18 8.6"/><path d="M6.5 6.8h3.5v3.4H6.5z"/>',
   oil:    '<path d="M12 3.2s6.2 6.4 6.2 10.4A6.2 6.2 0 0 1 5.8 13.6C5.8 9.6 12 3.2 12 3.2z"/>',
   wrench: '<path d="M15.2 3.5a4.5 4.5 0 0 0-4.1 6.3L3.6 17.3a1.8 1.8 0 0 0 2.6 2.6l7.5-7.5a4.5 4.5 0 0 0 5.6-6.2l-2.6 2.6-2.4-2.4 2.6-2.6a4.5 4.5 0 0 0-1.7-.3z"/>',
@@ -705,6 +756,12 @@ function renderStatus(){
       </div>
     </div>
 
+    <div class="card">
+      <h2>${ic("bell")} الإشعارات</h2>
+      <p class="hint" id="push-state">${pushSupportText()}</p>
+      <button class="btn ghost" id="push-btn">${pushButtonLabel()}</button>
+    </div>
+
     ${last ? `<div class="card">
       <h2>${ic("fuel")} تعديل آخر تفويلة</h2>
       <div class="row2">
@@ -731,6 +788,18 @@ function renderStatus(){
 
   const sel = $("#remind-days");
   if (sel) sel.onchange = () => { setRemindDays(Number(sel.value)); render(); };
+
+  const pushBtn = $("#push-btn");
+  if (pushBtn) pushBtn.onclick = async () => {
+    pushBtn.disabled = true;
+    try {
+      if (Notification.permission === "granted" && localStorage.getItem("honda_push_on") === "1") await pushUnsubscribe();
+      else await pushSubscribe();
+    } catch (e) {
+      showErr("مش قادر أفعّل الإشعارات" + (e && e.message ? " · " + e.message : ""), true);
+      toast("مش قادر أفعّل الإشعارات", true);
+    } finally { pushBtn.disabled = false; }
+  };
 
   const eSave = $("#e-save");
   if (eSave) eSave.onclick = async () => {

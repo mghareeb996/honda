@@ -112,6 +112,36 @@ function n_(v) {
   return isNaN(x) ? null : x;
 }
 
+
+/* ---------- push subscriptions (الإشعارات) ----------
+   الاشتراك بيتحفظ في Script Properties — مش في الشيت، فمفيش تاب ولا عمود جديد.
+   القراءة محتاجة مفتاح PUSH_KEY (سيرفر الإشعارات بس اللي معاه)، والكتابة مفتوحة للتطبيق. */
+function props_() { return PropertiesService.getScriptProperties(); }
+function pushKey_() { return props_().getProperty('PUSH_KEY') || ''; }
+function subs_() {
+  try { return JSON.parse(props_().getProperty('PUSH_SUBS') || '[]'); } catch (_) { return []; }
+}
+function saveSubs_(arr) { props_().setProperty('PUSH_SUBS', JSON.stringify(arr.slice(-10))); }
+function pushState_() {
+  try { return JSON.parse(props_().getProperty('PUSH_STATE') || '{}'); } catch (_) { return {}; }
+}
+function addPushSub_(d) {
+  const s = d.sub || {};
+  if (!s.endpoint) return { error: 'no_sub' };
+  const list = subs_().filter(function (x) { return x.endpoint !== s.endpoint; });
+  list.push({ endpoint: String(s.endpoint), keys: s.keys || null, added: new Date().toISOString(), ua: String(d.ua || '').slice(0, 140) });
+  saveSubs_(list);
+  return { count: list.length };
+}
+function dropPushSub_(endpoint) {
+  const list = subs_().filter(function (x) { return x.endpoint !== endpoint; });
+  saveSubs_(list);
+  return { count: list.length };
+}
+function pushPayload_() {
+  return { ok: true, server_time: new Date().toISOString(), subs: subs_(), state: pushState_(), data: readState_() };
+}
+
 /* ---------- write ---------- */
 function appendPetrol_(d) {
   const sh = sheet_('petrol');
@@ -220,6 +250,10 @@ function doGet(e) {
   const p = e.parameter || {};
   const cb = p.callback || null;
   try {
+    if (p.action === 'push') {
+      if (!pushKey_() || String(p.key) !== pushKey_()) return fail_('unauthorized', cb);
+      return json_(pushPayload_(), cb);
+    }
     if (!checkCode_(p.code)) return fail_('unauthorized', cb);
     if ((p.action || 'read') === 'read') return json_(readState_(), cb);
     return fail_('unknown action', cb);
@@ -232,6 +266,13 @@ function doPost(e) {
     lock.waitLock(20000);
     let d = {};
     try { d = JSON.parse(e.postData.contents); } catch (_) { d = e.parameter || {}; }
+    /* عمليات سيرفر الإشعارات — بمفتاح PUSH_KEY بس */
+    if (d.kind === 'push-gone' || d.kind === 'push-state') {
+      if (!pushKey_() || String(d.pushkey) !== pushKey_()) return json_({ ok: false, error: 'unauthorized' });
+      if (d.kind === 'push-gone') return json_(Object.assign({ ok: true }, dropPushSub_(String(d.endpoint || ''))));
+      props_().setProperty('PUSH_STATE', JSON.stringify(d.state || {}));
+      return json_({ ok: true });
+    }
     if (!checkCode_(d.code)) return json_({ ok: false, error: 'unauthorized' });
     /* العداد مينفعش يقل عن أعلى قراءة مسجلة — حتى لو حد بعت على طول للرابط */
     const odoIn = n_(d.odo);
@@ -244,6 +285,11 @@ function doPost(e) {
     if (d.kind === 'petrol') return json_({ ok: true, ...appendPetrol_(d) });
     if (d.kind === 'oil') return json_({ ok: true, ...appendOil_(d) });
     if (d.kind === 'maint') return json_({ ok: true, ...appendMaint_(d) });
+    if (d.kind === 'push-sub') {
+      const r = addPushSub_(d);
+      if (r.error) return json_({ ok: false, error: r.error });
+      return json_({ ok: true, count: r.count });
+    }
     return json_({ ok: false, error: 'unknown kind' });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
