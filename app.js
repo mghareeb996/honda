@@ -16,7 +16,7 @@ const state = { tab: "add", seg: "petrol", logSeg: "petrol", openMonths: {}, que
    لازم ترجع true قبل ما التطبيق يتوصل بالشيت الحقيقي */
 const REQUIRE_CODE = false;
 let unlocked = (CONFIG.mode !== "live") || !REQUIRE_CODE;
-const APP_VER = "v19";
+const APP_VER = "v20";
 /* آخر قراءة ناجحة: بنحفظها على الموبايل عشان الحالة والسجل ميفضلوش فاضيين
    لو النت أو الشيت اتأخر */
 let lastGoodAt = null;
@@ -145,6 +145,7 @@ async function loadLive(quiet=false){
   try {
     const d = await HONDA_API.read();
     applyData(d);
+    reconcileQueue();
     saveCache(d);
     lastGoodAt = d.server_time ? new Date(d.server_time) : new Date();
     if (isNaN(lastGoodAt.getTime())) lastGoodAt = new Date();
@@ -165,6 +166,23 @@ async function loadLive(quiet=false){
     toast(msg, true);
     return false;
   }
+}
+
+/* لو السطر اللي كان "مش متأكد" بان في الشيت، بنشيله من الانتظار من غير ما نزعجه */
+function rowExistsIn(q){
+  const list = q.kind === "petrol" ? S.petrol : q.kind === "oil" ? S.oil : S.maintenance;
+  return (list || []).some(r => {
+    if (Number(r.amount) !== Number(q.amount)) return false;
+    if (q.odo && r.odo && Number(r.odo) !== Number(q.odo)) return false;
+    const a = parseSheetDate(r.date), b = parseSheetDate(q.date);
+    return (a && b) ? a.getTime() === b.getTime() : true;
+  });
+}
+function reconcileQueue(){
+  if (!state.queue || !state.queue.length) return;
+  const before = state.queue.length;
+  state.queue = state.queue.filter(q => !rowExistsIn(q));
+  if (state.queue.length !== before) saveQueue();
 }
 
 /* شريط الحالة اللي تحت الهيدر: متوصل / آخر نسخة محفوظة / مش متوصل */
@@ -290,7 +308,7 @@ async function submit(entry){
       }
       queueEntry(entry, "queued");
       const msg = "الإضافة اتخزنت على الموبايل — مش مرفوعة للشيت";
-      showErr(msg + " · " + ((e && e.code) || (e && e.message) || "fail"));
+      showErr(msg + " · " + ((e && e.code) || (e && e.message) || "fail"), true);
       return "queued";
     }
     if (r && r.via === "fetch") { await refreshAfterWrite(); return "sent"; }
@@ -420,6 +438,14 @@ function petrolForm(){
     </div>
 
     <div class="field">
+      <label>عندك عدد لترات؟ (سعر اللتر ${fmt(PRICES["92"],2)} ج)</label>
+      <div style="display:flex;gap:8px">
+        <input type="number" id="f-litres" inputmode="decimal" placeholder="20">
+        <button type="button" class="btn ghost" id="fill-amount" style="flex:0 0 auto;padding:12px 14px;width:auto">املأ المبلغ</button>
+      </div>
+    </div>
+
+    <div class="field">
       <label>عدد الكيلوات (العداد)</label>
       <input type="number" id="f-odo" inputmode="numeric" min="${minOdo() || ""}" placeholder="${currentOdo() ? Math.round(currentOdo()) : (last ? Math.round(last.odo) : "")}">
       <div class="hint" id="odo-hint">${last ? `آخر عداد مسجل: ${fmt(last.odo)} — ${shortDate(last.date)}` : ""}</div>
@@ -474,6 +500,19 @@ function wirePetrol(){
   };
   Object.values(els).forEach(e => e.addEventListener("input", upd));
   upd();
+
+  /* لو كتب عدد لترات، بنحسب المبلغ بسعر اللتر — والمبلغ بيفضل بإيده */
+  const fillBtn = $("#fill-amount");
+  if (fillBtn) fillBtn.onclick = () => {
+    const l = num($("#f-litres").value);
+    const price = PRICES[els.fuel.value] || 0;
+    if (!l || l <= 0) return toast("اكتب عدد اللترات الأول", true);
+    if (!price) return toast("سعر اللتر مش معروف للنوع ده", true);
+    const amount = Math.round(l * price * 100) / 100;
+    els.amount.value = String(amount);
+    els.amount.dispatchEvent(new Event("input", {bubbles: true}));
+    toast(`المبلغ اتحسب: ${fmt(amount, 2)} ج (${fmt(l, 2)} لتر × ${fmt(price, 2)} ج)`);
+  };
 
   $("#save-btn").onclick = async () => {
     const amount = num(els.amount.value), odo = num(els.odo.value);
@@ -593,17 +632,31 @@ function renderStatus(){
   const kmLeft = (nextOil != null && odo != null) ? (nextOil - odo) : sum.km_left;
   const interval = 4000;
   const left = Math.max(0, Math.min(interval, kmLeft ?? interval));
-  const pct = Math.round(left / interval * 100);   // البار بيبين اللي فاضل مش اللي اتصرف
-  const oilSoon = kmLeft !== null && kmLeft !== undefined && kmLeft < 500;
+  const pct = Math.round(left / interval * 100);
+  const oilSoon = kmLeft !== null && kmLeft !== undefined && kmLeft <= 500;
   const spend = monthSpend();
+  const chart = kmplChart();
+  const since = daysSinceLastFill();
 
   $("#view").innerHTML = `
+    ${kmLeft !== null && kmLeft !== undefined && kmLeft <= 1000 ? `<div class="card alert ${kmLeft <= 0 ? "due" : ""}">
+      <h2>${ic("oil")} ${kmLeft <= 0 ? "الزيت مستحق التغيير" : "الزيت قرّب"}</h2>
+      <p class="hint">${kmLeft <= 0
+        ? `العداد عدّى ميعاد تغيير الزيت بـ ${fmt(Math.abs(kmLeft))} كم — غيّره في أقرب وقت.`
+        : `فاضل ${fmt(kmLeft)} كم على تغيير الزيت (الجاي عند ${fmt(nextOil)} كم).`}</p>
+    </div>` : ""}
+
+    ${since !== null && since >= remindDays() ? `<div class="card alert">
+      <h2>${ic("calendar")} بقالك ${since} يوم من غير تفويلة</h2>
+      <p class="hint">آخر تفويلة كانت ${shortDate(last && last.date)} — لو فوّلت، سجّلها من تاب إضافة.</p>
+    </div>` : ""}
+
     <div class="kpis">
       <div class="kpi accent">
         <div class="k-label">العداد دلوقتي</div>
         <div class="k-val">${fmt(odo)}<span>كم</span></div>
       </div>
-      <div class="kpi ${oilSoon?"warn":""}">
+      <div class="kpi ${oilSoon ? "warn" : ""}">
         <div class="k-label">باقي على تغيير الزيت</div>
         <div class="k-val">${fmt(kmLeft)}<span>كم</span></div>
       </div>
@@ -619,42 +672,76 @@ function renderStatus(){
 
     <div class="card">
       <h2>${ic("oil")} الزيت</h2>
-      <div class="bar ${oilSoon?"warn":""}"><i style="width:${pct}%"></i></div>
+      <div class="bar ${oilSoon ? "warn" : ""}"><i style="width:${pct}%"></i></div>
       <div class="oilrow"><span>آخر تغيير عند ${fmt(nextOil - interval)}</span><span>الجاي عند ${fmt(nextOil)}</span></div>
-      <p class="hint">${oilSoon ? `فاضل ${fmt(kmLeft)} كم — الزيت قرّب يخلص، جهز تغيير.` : `فاضل ${fmt(kmLeft)} كم — لسه في وقت قبل تغيير الزيت.`}</p>
+      <p class="hint">${oilSoon ? `فاضل ${fmt(kmLeft)} كم — جهّز تغيير الزيت.` : `فاضل ${fmt(kmLeft)} كم.`}</p>
     </div>
 
-    <div class="card">
-      <h2>${ic("fuel")} آخر تفويلة</h2>
-      ${last ? `
-        <div class="entry-top"><span class="entry-date">${shortDate(last.date)}</span><span class="entry-amt">${fmt(last.amount)} ج</span></div>
-        <div class="entry-meta">
-          <span class="chip">${fmt(last.litres,2)} لتر</span>
-          <span class="chip">${fmt(last.odo)} كم</span>
-          <span class="chip">${fmt(last.km)} كم مشوار</span>
-          <span class="chip good">${fmt(last.kmpl,2)} كم/لتر</span>
-          <span class="chip">${last.usage}</span>
-        </div>` : `<p class="muted small">مفيش تفويلات مسجلة</p>`}
-    </div>
+    ${chart ? `<div class="card">
+      <h2>${ic("fuel")} كم/لتر — آخر ${chart.count} تفويلة</h2>
+      ${chart.svg}
+      <div class="oilrow"><span>أقل ${fmt(chart.min,2)}</span><span>أعلى ${fmt(chart.max,2)}</span></div>
+    </div>` : ""}
 
     <div class="card">
-      <h2>${ic("money")} الإجماليات من الشيت</h2>
+      <h2>${ic("money")} الإجماليات</h2>
       <div class="pgrid">
         <div class="pitem"><span class="muted">بنزين</span><b>${fmt(sum.fuel_spend)} ج</b></div>
         <div class="pitem"><span class="muted">زيت وفلتر</span><b>${fmt(sum.oil_total)} ج</b></div>
         <div class="pitem"><span class="muted">صيانة</span><b>${fmt(sum.maint_total)} ج</b></div>
         <div class="pitem"><span class="muted">الإجمالي</span><b>${fmt(sum.grand_total)} ج</b></div>
-        <div class="pitem"><span class="muted">تكلفة الكيلو</span><b>${fmt(sum.cost_per_km,2)} ج</b></div>
-        <div class="pitem"><span class="muted">لتر/100 كم</span><b>${fmt(sum.avg_l100,2)}</b></div>
       </div>
     </div>
 
-    ${(S.months && S.months.length) ? `<div class="card">
-      <h2>${ic("calendar")} البنزين شهريًا</h2>
-      ${S.months.map(m => `<div class="pitem" style="padding:7px 0;border-bottom:1px solid var(--line)">
-        <span class="muted">${m.month}</span><b>${fmt(m.fuel)} ج · ${fmt(m.km)} كم · ${fmt(m.kmpl,2)} كم/لتر</b></div>`).join("")}
-    </div>` : ""}
+    <div class="card">
+      <h2>${ic("calendar")} تذكير التفويلة</h2>
+      <p class="hint">نبّهني لو عدّى على آخر تفويلة</p>
+      <select id="remind-days">
+        ${[5, 7, 10, 14].map(n => `<option value="${n}" ${remindDays() === n ? "selected" : ""}>${n} أيام</option>`).join("")}
+      </select>
+    </div>
+
     <p class="hint" style="text-align:center;margin-bottom:16px">كل الأرقام دي محسوبة في الشيت نفسه</p>`;
+
+  const sel = $("#remind-days");
+  if (sel) sel.onchange = () => { setRemindDays(Number(sel.value)); render(); };
+}
+
+/* ---------- تذكيرات + رسم بياني ---------- */
+const REMIND_KEY = "honda_remind_days";
+function remindDays(){ const v = Number(localStorage.getItem(REMIND_KEY)); return v >= 1 ? v : 7; }
+function setRemindDays(n){ try { localStorage.setItem(REMIND_KEY, String(n)); } catch (e) {} }
+
+function daysSinceLastFill(){
+  const list = [...S.petrol].filter(p => parseSheetDate(p.date));
+  if (!list.length) return null;
+  const d = parseSheetDate(list[list.length - 1].date);
+  const today = new Date(); today.setHours(0, 0, 0, 0); d.setHours(0, 0, 0, 0);
+  const days = Math.round((today - d) / 86400000);
+  return days >= 0 ? days : null;
+}
+
+/* رسم بسيط لكم/لتر لآخر التفويلات — SVG جوه الصفحة، من غير أي مكتبة */
+function kmplChart(){
+  const rows = S.petrol.filter(p => p && Number(p.kmpl) > 0).slice(-8);
+  if (rows.length < 2) return null;
+  const w = 300, h = 96, pad = 6;
+  const vals = rows.map(r => Number(r.kmpl));
+  const max = Math.max(...vals), min = Math.min(...vals);
+  const span = (max - min) || 1;
+  const step = (w - pad * 2) / (vals.length - 1);
+  const y = v => h - pad - ((v - min) / span) * (h - pad * 2);
+  const pts = vals.map((v, i) => `${(pad + i * step).toFixed(1)},${y(v).toFixed(1)}`);
+  const bars = vals.map((v, i) => {
+    const x = pad + i * step;
+    return `<rect x="${(x - 7).toFixed(1)}" y="${y(v).toFixed(1)}" width="14" height="${Math.max(2, h - pad - y(v)).toFixed(1)}" rx="3" fill="#1d4ed8" opacity=".55"/>`;
+  }).join("");
+  const svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" style="display:block">
+    ${bars}
+    <polyline points="${pts.join(" ")}" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${vals.map((v, i) => `<circle cx="${(pad + i * step).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="#93c5fd"/>`).join("")}
+  </svg>`;
+  return { svg, count: vals.length, min, max };
 }
 
 /* ---------- tab 3: log (مجموعة بالشهور، الشهر الحالي مفتوح) ---------- */
@@ -799,7 +886,7 @@ $("#refresh-btn").onclick = async () => {
         const code = (lastReadError && lastReadError.code) || "";
         const msg = readErrorText(lastReadError);
         toast(msg, true);
-        showErr(msg + errDetail(lastReadError) + (lastGoodAt ? " · باعرض آخر نسخة محفوظة (" + hhmm(lastGoodAt) + ")" : ""));
+        showErr(msg + errDetail(lastReadError) + (lastGoodAt ? " · باعرض آخر نسخة محفوظة (" + hhmm(lastGoodAt) + ")" : ""), true);
       } else {
         showErr("");
       }
@@ -828,17 +915,19 @@ function withTimeout(promise, ms, code){
     );
   });
 }
-function showErr(msg){
+function showErr(msg, diag){
   const el = document.getElementById("err-banner");
   if (!el) return;
   if (!msg) { el.style.display = "none"; el.innerHTML = ""; return; }
-  el.innerHTML = '<span class="eb-txt"></span>' +
-    '<span class="eb-btns"><button type="button" id="eb-diag">تشخيص</button>' +
+  /* زرار "تشخيص" بيظهر بس لما تكون مشكلة اتصال — مش في كل رسالة */
+  el.innerHTML = '<span class="eb-txt"></span><span class="eb-btns">' +
+    (diag ? '<button type="button" id="eb-diag">تشخيص</button>' : '') +
     '<button type="button" id="eb-close">×</button></span>';
   el.querySelector(".eb-txt").textContent = APP_VER + " · " + msg;
   el.style.display = "flex";
   el.querySelector("#eb-close").onclick = () => showErr("");
-  el.querySelector("#eb-diag").onclick = () => { el.querySelector(".eb-txt").textContent = APP_VER + " · بجرب الاتصال…"; diagnose(); };
+  const d = el.querySelector("#eb-diag");
+  if (d) d.onclick = () => { el.querySelector(".eb-txt").textContent = APP_VER + " · بجرب الاتصال…"; diagnose(); };
 }
 /* بيجرب التلات طرق وبيوري نتيجة كل واحدة */
 async function diagnose(){
